@@ -1,5 +1,8 @@
 fastapi
-uvicorn
-whisper
-torch
-ollama
+uvicorn[standard]
+groq
+google-genai
+python-dotenv
+thefuzz
+python-Levenshtein
+python-multipart

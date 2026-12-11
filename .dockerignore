@@ -1,0 +1,13 @@
+.git
+.devcontainer
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+frontend/dist
+backend/venv
+backend/.env
+backend/*.sqlite3*
+backend/tests
+backend/requirements-dev.txt
+*.log
+*.wav

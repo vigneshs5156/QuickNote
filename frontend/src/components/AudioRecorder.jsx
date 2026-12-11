@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect } from 'react';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
-import { transcribeAudio } from '../services/api';
+import { api } from '../services/api';
 import Icon from './Icon';
 
 function formatTime(seconds) {
@@ -8,13 +8,14 @@ function formatTime(seconds) {
   return `${minutes}:${(seconds % 60).toString().padStart(2, '0')}`;
 }
 
-export default function AudioRecorder({ onItems, onProcessingChange, disabled, submittedOrderId }) {
+/** Record speech, turn it into catalogue items. onItems(items) returns a short summary to show. */
+export default function AudioRecorder({ onItems, onProcessingChange, disabled }) {
   const { isRecording, audioBlob, audioUrl, startRecording, stopRecording, resetRecording } = useAudioRecorder();
   const [isStarting, setIsStarting] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [feedback, setFeedback] = useState(null);
-  const visibleFeedback = feedback && (feedback.error || feedback.submittedOrderId === submittedOrderId) ? feedback : null;
+  const visibleFeedback = feedback;
 
   useEffect(() => {
     if (!isRecording) return;
@@ -29,7 +30,7 @@ export default function AudioRecorder({ onItems, onProcessingChange, disabled, s
     try {
       await startRecording();
     } catch {
-      setFeedback({ error: true, message: 'Microphone unavailable. Check your browser permissions or add items from the menu.' });
+      setFeedback({ error: true, message: 'Microphone unavailable. Check browser permissions, or scan and search instead.' });
     } finally {
       setIsStarting(false);
     }
@@ -44,16 +45,16 @@ export default function AudioRecorder({ onItems, onProcessingChange, disabled, s
     onProcessingChange(true);
     setFeedback(null);
     try {
-      const { items, transcript } = await transcribeAudio(audioBlob);
+      const { items, transcript } = await api.transcribe(audioBlob);
       if (!items?.length) {
-        setFeedback({ error: true, message: 'No menu items were picked up. Try saying the item names and quantities again.', transcript });
+        setFeedback({ error: true, message: 'No products were picked up. Say the product names and quantities again.', transcript });
         return;
       }
-      onItems(items);
+      const summary = await onItems(items);
       resetRecording();
-      setFeedback({ message: 'Items added to your order', transcript, submittedOrderId });
-    } catch {
-      setFeedback({ error: true, message: 'Could not process this recording. Try again or add items from the menu.' });
+      setFeedback({ error: summary.error, message: summary.message, transcript });
+    } catch (error) {
+      setFeedback({ error: true, message: error.message || 'Could not process this recording. Try again, or scan and search instead.' });
     } finally {
       setIsProcessing(false);
       onProcessingChange(false);
@@ -69,14 +70,14 @@ export default function AudioRecorder({ onItems, onProcessingChange, disabled, s
     <details className="voice-card">
       <summary className="voice-toggle">
         <span className="voice-toggle-icon"><Icon name="mic" size={18} /></span>
-        <span>Voice order</span>
+        <span>Voice entry</span>
         {isRecording && <span className="voice-collapsed-status recording-time">Recording</span>}
         {isProcessing && <span className="voice-collapsed-status">Processing…</span>}
         {!isProcessing && audioUrl && <span className="voice-collapsed-status">Audio ready</span>}
         <Icon name="chevron" size={18} />
       </summary>
       <div className="voice-content">
-        <p className="voice-example">Try “Two chicken burgers and an order of fries.”</p>
+        <p className="voice-example">Try “Two Amul butter, half kilo sugar and one Tata salt.”</p>
 
         {audioUrl ? (
           <div className="recording-review">
@@ -84,7 +85,7 @@ export default function AudioRecorder({ onItems, onProcessingChange, disabled, s
             <div className="recording-actions">
               <button type="button" className="voice-button" onClick={handleTranscribe} disabled={disabled || isProcessing}>
                 {isProcessing ? <span className="spinner" aria-hidden="true" /> : <Icon name="plus" size={18} />}
-                {isProcessing ? 'Processing…' : 'Add to order'}
+                {isProcessing ? 'Processing…' : 'Add to bill'}
               </button>
               <button type="button" className="discard-button" onClick={handleDiscard} disabled={isProcessing}>Discard</button>
             </div>
@@ -104,7 +105,6 @@ export default function AudioRecorder({ onItems, onProcessingChange, disabled, s
             <div>
               <strong>{visibleFeedback.message}</strong>
               {visibleFeedback.transcript && <p>“{visibleFeedback.transcript}”</p>}
-              {!visibleFeedback.error && <a href="#current-order">Review order <Icon name="arrow" size={15} /></a>}
             </div>
           </div>
         )}

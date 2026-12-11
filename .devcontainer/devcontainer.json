@@ -16,7 +16,7 @@
       ]
     }
   },
-  "updateContentCommand": "pip3 install --user -r backend/requirements.txt && cd frontend && npm install",
+  "updateContentCommand": "pip3 install --user -r backend/requirements.txt -r backend/requirements-dev.txt && cd frontend && npm install",
   "portsAttributes": {
     "8000": {
       "label": "Backend (FastAPI)",

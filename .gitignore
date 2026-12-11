@@ -38,3 +38,6 @@ ENV/
 .idea/
 *.swp
 *.swo
+
+# Database backups
+backups/

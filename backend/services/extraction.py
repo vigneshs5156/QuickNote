@@ -83,20 +83,21 @@ def normalize_audio_mime_type(content_type: str = "", filename: str = "") -> str
 
 def _build_audio_prompt() -> str:
     """Build prompt for direct multimodal audio transcription and extraction."""
-    return """You are an expert voice ordering assistant for a restaurant.
-Listen carefully to the customer's audio recording.
+    return """You are a billing assistant at an Indian supermarket checkout.
+Listen carefully to the cashier's or customer's audio recording.
 
 Tasks:
 1. Transcribe the customer's speech verbatim in English. If the recording is silent, contains only music/tones, or has no speech, set "transcript" to "".
-2. Extract all food items and their respective integer quantities into the "items" dictionary:
-   - Clean and correct phonetic misspellings using standard food menu knowledge (e.g. "momozz" -> "Momos", "vege pizaa" -> "Veg Pizza", "briyani" -> "Biryani", "chiken burger" -> "Chicken Burger").
-   - Values must be positive integer quantities. If no items or only noise, set "items" to {}.
+2. Extract every product and its quantity into the "items" dictionary:
+   - Use the product name as a shop would list it, keeping brand and size (e.g. "amul butter hundred gram" -> "Amul Butter 100g", "tata salt" -> "Tata Salt 1kg", "momozz" -> "Momos").
+   - Quantities are positive numbers. Count for packs and pieces; kilograms or litres for loose goods ("half kilo sugar" -> "Sugar": 0.5, "250 grams dal" -> "Toor Dal": 0.25). Default to 1 when no quantity is said.
+   - If no items or only noise, set "items" to {}.
 
 Respond ONLY with a JSON object in this exact schema:
 {
   "transcript": "<verbatim transcribed customer speech>",
   "items": {
-    "<Cleaned Item Name>": <integer quantity>
+    "<Cleaned Product Name>": <quantity>
   }
 }
 Do not include markdown code fences or any other text.
@@ -105,11 +106,12 @@ Do not include markdown code fences or any other text.
 
 def _build_text_prompt(text: str) -> str:
     """Build the instruction prompt for food item and quantity extraction from text."""
-    return f"""You are an expert at reading messy food orders and extracting structured data.
-Given transcribed audio text of a customer order, extract all food items and their respective quantities.
-Misspellings and phonetic transcriptions are common; correct them using food knowledge.
+    return f"""You are an expert at reading messy supermarket billing instructions and extracting structured data.
+Given transcribed speech from a checkout counter, extract every product and its quantity.
+Misspellings and phonetic transcriptions are common; correct them using grocery and brand knowledge.
+Quantities are counts for packs and pieces, and kilograms or litres (decimals allowed) for loose goods.
 
-Respond ONLY with a JSON object where the keys are the cleaned item names and the values are integer quantities.
+Respond ONLY with a JSON object where the keys are the cleaned product names and the values are quantities.
 Do not wrap in markdown or add explanations.
 
 Examples:
@@ -122,8 +124,8 @@ Output: {{"Chicken Burger": 1, "Veg Momos": 4}}
 Input: "2 chicken juicy burger 5 veg pizza 7 burrito and 66 veg momos"
 Output: {{"Chicken juicy burger": 2, "Veg Pizza": 5, "Burrito": 7, "Veg Momos": 66}}
 
-Input: "Veg sandwich, 4 veg pizza, 18 burritos"
-Output: {{"Veg sandwich": 1, "Veg Pizza": 4, "Burrito": 18}}
+Input: "two amul butter, half kilo sugar and one tata salt"
+Output: {{"Amul Butter": 2, "Sugar": 0.5, "Tata Salt": 1}}
 
 Customer order:
 "{text}"
@@ -140,7 +142,7 @@ def _clean_json_str(raw: str) -> str:
     return cleaned
 
 
-def _parse_audio_response(raw: str) -> Tuple[str, Dict[str, int]]:
+def _parse_audio_response(raw: str) -> Tuple[str, Dict[str, float]]:
     """Parse unified transcript and items dictionary from Gemini audio response."""
     cleaned = _clean_json_str(raw)
     data: Any = None
@@ -154,7 +156,7 @@ def _parse_audio_response(raw: str) -> Tuple[str, Dict[str, int]]:
             raise ValueError(f"Could not parse valid JSON from model output: {raw}")
 
     transcript = ""
-    items: Dict[str, int] = {}
+    items: Dict[str, float] = {}
 
     if isinstance(data, dict):
         transcript = str(data.get("transcript", "")).strip()
@@ -163,7 +165,7 @@ def _parse_audio_response(raw: str) -> Tuple[str, Dict[str, int]]:
         if isinstance(raw_items, dict):
             for k, v in raw_items.items():
                 try:
-                    items[str(k).strip()] = int(v)
+                    items[str(k).strip()] = float(v)
                 except (ValueError, TypeError):
                     items[str(k).strip()] = 1
         elif isinstance(raw_items, list):
@@ -183,14 +185,14 @@ def _parse_audio_response(raw: str) -> Tuple[str, Dict[str, int]]:
                     )
                     if name:
                         try:
-                            items[str(name).strip()] = int(qty)
+                            items[str(name).strip()] = float(qty)
                         except (ValueError, TypeError):
                             items[str(name).strip()] = 1
 
     return transcript, items
 
 
-def _parse_items_dict(raw: str) -> Dict[str, int]:
+def _parse_items_dict(raw: str) -> Dict[str, float]:
     """Parse item dictionary from text-based LLM response."""
     cleaned = _clean_json_str(raw)
     data: Any = None
@@ -203,11 +205,11 @@ def _parse_items_dict(raw: str) -> Dict[str, int]:
         else:
             raise ValueError(f"Could not parse valid JSON from model output: {raw}")
 
-    result: Dict[str, int] = {}
+    result: Dict[str, float] = {}
     if isinstance(data, dict):
         for key, val in data.items():
             try:
-                result[str(key).strip()] = int(val)
+                result[str(key).strip()] = float(val)
             except (ValueError, TypeError):
                 result[str(key).strip()] = 1
     elif isinstance(data, list):
@@ -221,7 +223,7 @@ def _parse_items_dict(raw: str) -> Dict[str, int]:
                 qty = entry.get("qty") or entry.get("quantity") or 1
                 if item_name:
                     try:
-                        result[str(item_name).strip()] = int(qty)
+                        result[str(item_name).strip()] = float(qty)
                     except (ValueError, TypeError):
                         result[str(item_name).strip()] = 1
     return result
@@ -230,7 +232,7 @@ def _parse_items_dict(raw: str) -> Dict[str, int]:
 async def transcribe_and_extract_from_audio(
     audio_bytes: bytes,
     mime_type: str = "audio/webm",
-) -> Tuple[str, Dict[str, int]]:
+) -> Tuple[str, Dict[str, float]]:
     """Transcribe audio and extract food items in a single call using Gemini.
 
     Parameters
@@ -242,7 +244,7 @@ async def transcribe_and_extract_from_audio(
 
     Returns
     -------
-    Tuple[str, Dict[str, int]]
+    Tuple[str, Dict[str, float]]
         (transcription_text, {item_name: quantity})
     """
     if not audio_bytes:
@@ -298,7 +300,7 @@ async def transcribe_and_extract_from_audio(
     raise RuntimeError(f"Gemini audio extraction error (all models failed): {last_error}")
 
 
-def extract_items(text: str) -> Dict[str, int]:
+def extract_items(text: str) -> Dict[str, float]:
     """Call Gemini LLM to extract food items and quantities from transcribed text.
 
     Parameters

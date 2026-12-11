@@ -6,3 +6,5 @@ python-dotenv
 thefuzz
 python-Levenshtein
 python-multipart
+sqlalchemy>=2.0
+psycopg[binary]>=3.2

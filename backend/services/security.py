@@ -1,0 +1,146 @@
+"""Passwords, login sessions, role checks and the audit log."""
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+from fastapi import Depends, Header, HTTPException
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from database import get_db
+from tables import AuditLog, User, UserSession
+
+SESSION_LIFETIME = timedelta(days=7)
+_SCRYPT = {"n": 2**14, "r": 8, "p": 1}
+
+
+# ── Passwords ───────────────────────────────────────────────────────────────
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, dklen=32, **_SCRYPT)
+    return "scrypt$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(digest).decode()
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        _, salt_b64, digest_b64 = stored.split("$")
+        expected = base64.b64decode(digest_b64)
+        actual = hashlib.scrypt(password.encode(), salt=base64.b64decode(salt_b64), dklen=len(expected), **_SCRYPT)
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(actual, expected)
+
+
+# A real hash to compare against when the username doesn't exist, so timing doesn't reveal it.
+_DUMMY_HASH = hash_password(secrets.token_hex(8))
+
+
+# ── Login throttling ────────────────────────────────────────────────────────
+
+_MAX_FAILURES = 5
+_LOCK_SECONDS = 300
+_failures: dict[str, tuple[int, float]] = {}
+_failures_lock = threading.Lock()
+
+
+def login_locked_for(username: str) -> int:
+    """Seconds until this username may try again (0 when not locked)."""
+    with _failures_lock:
+        count, last = _failures.get(username, (0, 0.0))
+    if count >= _MAX_FAILURES:
+        remaining = int(last + _LOCK_SECONDS - time.monotonic())
+        if remaining > 0:
+            return remaining
+        with _failures_lock:
+            _failures.pop(username, None)
+    return 0
+
+
+def record_login_failure(username: str) -> None:
+    with _failures_lock:
+        count, _ = _failures.get(username, (0, 0.0))
+        _failures[username] = (count + 1, time.monotonic())
+
+
+def clear_login_failures(username: str) -> None:
+    with _failures_lock:
+        _failures.pop(username, None)
+
+
+def authenticate(db: Session, username: str, password: str) -> User | None:
+    user = db.scalar(select(User).where(User.username == username))
+    if user is None:
+        verify_password(password, _DUMMY_HASH)
+        return None
+    if not verify_password(password, user.password_hash) or not user.active:
+        return None
+    return user
+
+
+# ── Sessions ────────────────────────────────────────────────────────────────
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_session(db: Session, user: User) -> str:
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    db.execute(delete(UserSession).where(UserSession.expires_at < now))
+    db.add(UserSession(token_hash=_token_hash(token), user_id=user.id, expires_at=now + SESSION_LIFETIME))
+    return token
+
+
+def end_session(db: Session, token: str) -> None:
+    db.execute(delete(UserSession).where(UserSession.token_hash == _token_hash(token)))
+
+
+def end_user_sessions(db: Session, user_id: int) -> None:
+    db.execute(delete(UserSession).where(UserSession.user_id == user_id))
+
+
+def _bearer(authorization: str) -> str:
+    scheme, _, token = authorization.partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
+def current_user(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> User:
+    token = _bearer(authorization)
+    if token:
+        session = db.get(UserSession, _token_hash(token))
+        if session and session.expires_at > datetime.now(timezone.utc) and session.user.active:
+            return session.user
+    raise HTTPException(status_code=401, detail="Please sign in.")
+
+
+def current_token(authorization: str = Header(default="")) -> str:
+    return _bearer(authorization)
+
+
+ROLE_RANK = {"cashier": 1, "manager": 2, "owner": 3}
+
+
+def require_role(minimum: str):
+    """Dependency: the signed-in user must have at least this role."""
+    def check(user: User = Depends(current_user)) -> User:
+        if ROLE_RANK[user.role] < ROLE_RANK[minimum]:
+            raise HTTPException(status_code=403, detail=f"Only a {minimum} or above can do this.")
+        return user
+    return check
+
+
+def is_manager(user: User) -> bool:
+    return ROLE_RANK[user.role] >= ROLE_RANK["manager"]
+
+
+# ── Audit log ───────────────────────────────────────────────────────────────
+
+def audit(db: Session, user: User | None, action: str, **detail) -> None:
+    db.add(AuditLog(user_id=user.id if user else None, action=action, detail=json.dumps(detail, default=str, ensure_ascii=False)))

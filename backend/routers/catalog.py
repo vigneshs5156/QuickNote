@@ -14,7 +14,7 @@ from services.catalog import (
     update_product,
 )
 from services.security import audit, current_user, is_manager, require_role
-from tables import BillItem, Category, Product, StockMovement, User
+from tables import BillItem, Category, Product, ProductImage, StockMovement, User
 
 router = APIRouter(prefix="/api", tags=["catalogue"])
 
@@ -140,6 +140,64 @@ def delete_product(product_id: int, user: User = Depends(require_role("manager")
     return Response(status_code=204)
 
 
+# ── Product photos ──────────────────────────────────────────────────────────
+
+IMAGE_TYPES = {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG", "image/webp": b"RIFF"}
+MAX_IMAGE_BYTES = 2 * 1024 * 1024
+
+
+@router.put("/products/{product_id}/image", response_model=ProductOut)
+async def upload_product_image(product_id: int, request: Request, user: User = Depends(require_role("manager")),
+                               db: Session = Depends(get_db)):
+    """Raw image body (JPEG, PNG or WebP, up to 2 MB). The web app shrinks photos before sending them."""
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="No such product.")
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    data = await request.body()
+    magic = IMAGE_TYPES.get(content_type)
+    if magic is None or not data.startswith(magic) or (content_type == "image/webp" and data[8:12] != b"WEBP"):
+        raise HTTPException(status_code=400, detail="Use a JPEG, PNG or WebP photo.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="That photo is too large (2 MB at most).")
+    image = db.get(ProductImage, product_id)
+    if image is None:
+        db.add(ProductImage(product_id=product_id, content_type=content_type, data=data))
+    else:
+        image.content_type, image.data = content_type, data
+    product.image_version = (product.image_version or 0) + 1
+    audit(db, user, "product.image_changed", product_id=product.id, name=product.name)
+    db.commit()
+    db.refresh(product)
+    return product_out(product, True)
+
+
+@router.delete("/products/{product_id}/image", response_model=ProductOut)
+def delete_product_image(product_id: int, user: User = Depends(require_role("manager")), db: Session = Depends(get_db)):
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="No such product.")
+    image = db.get(ProductImage, product_id)
+    if image is not None:
+        db.delete(image)
+    product.image_version = None
+    audit(db, user, "product.image_removed", product_id=product.id, name=product.name)
+    db.commit()
+    db.refresh(product)
+    return product_out(product, True)
+
+
+@router.get("/products/{product_id}/image", include_in_schema=False)
+def product_image(product_id: int, db: Session = Depends(get_db)):
+    """No sign-in needed: <img> tags can't send the token, and product photos aren't private.
+    The URL carries ?v=<version>, so browsers may cache each version for good."""
+    image = db.get(ProductImage, product_id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="No photo.")
+    return Response(content=image.data, media_type=image.content_type,
+                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 @router.get("/products/export.csv")
 def export_products(_: User = Depends(require_role("manager")), db: Session = Depends(get_db)):
     return Response(content="﻿" + export_products_csv(db), media_type="text/csv; charset=utf-8",
@@ -170,7 +228,12 @@ def adjust_stock(payload: StockAdjustment, user: User = Depends(require_role("ma
     if product is None:
         raise HTTPException(status_code=404, detail="No such product.")
     if not product.track_stock:
-        raise HTTPException(status_code=400, detail=f"Stock is not tracked for {product.name}. Turn it on in the product first.")
+        if not payload.start_tracking:
+            raise HTTPException(status_code=400, detail=f"Stock is not tracked for {product.name}. Turn it on in the product first.")
+        # Untracked products never had their stock kept up to date, so counting starts from zero.
+        product.track_stock, product.stock = True, 0
+        db.flush()
+        audit(db, user, "product.tracking_started", product_id=product.id, name=product.name)
     if payload.reason == "received":
         change = payload.quantity
     elif payload.reason == "damaged":

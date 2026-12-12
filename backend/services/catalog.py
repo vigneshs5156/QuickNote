@@ -37,6 +37,7 @@ def product_out(product: Product, show_cost: bool) -> ProductOut:
         track_stock=product.track_stock, stock=stock, reorder_level=reorder,
         low_stock=product.track_stock and (stock <= 0 or (reorder is not None and stock <= reorder)),
         active=product.active,
+        image_url=f"/api/products/{product.id}/image?v={product.image_version}" if product.image_version else None,
     )
 
 

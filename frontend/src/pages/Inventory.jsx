@@ -118,6 +118,7 @@ function AdjustForm({ initialProduct, onCancel, onSaved }) {
   const [product, setProduct] = useState(initialProduct);
   const [search, setSearch] = useState('');
   const [matches, setMatches] = useState([]);
+  const [searched, setSearched] = useState('');
   const [reason, setReason] = useState('received');
   const [quantity, setQuantity] = useState('');
   const [note, setNote] = useState('');
@@ -125,25 +126,34 @@ function AdjustForm({ initialProduct, onCancel, onSaved }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (product || search.trim().length < 2) { setMatches([]); return undefined; }
+    if (product || search.trim().length < 2) { setMatches([]); setSearched(''); return undefined; }
     let active = true;
     const timer = setTimeout(() => {
-      api.products({ q: search.trim(), limit: 8 }).then((data) => { if (active) setMatches(data.items.filter((p) => p.track_stock)); }).catch(() => {});
+      const term = search.trim();
+      api.products({ q: term, limit: 8 }).then((data) => { if (active) { setMatches(data.items); setSearched(term); } }).catch(() => {});
     }, 150);
     return () => { active = false; clearTimeout(timer); };
   }, [search, product]);
 
+  const untracked = product && !product.track_stock;
+  const current = untracked ? 0 : product?.stock ?? 0; // untracked stock was never kept, so counting starts at 0
   const amount = Number(quantity);
   const after = product && quantity !== '' && amount >= 0
-    ? reason === 'received' ? product.stock + amount : reason === 'damaged' ? product.stock - amount : amount
+    ? reason === 'received' ? current + amount : reason === 'damaged' ? current - amount : amount
     : null;
+
+  function pick(match) {
+    setProduct(match);
+    setSearch('');
+    if (!match.track_stock && reason === 'damaged') setReason('correction');
+  }
 
   async function submit(event) {
     event.preventDefault();
     setError('');
     setBusy(true);
     try {
-      await api.adjustStock({ product_id: product.id, reason, quantity: amount, note });
+      await api.adjustStock({ product_id: product.id, reason, quantity: amount, note, start_tracking: untracked });
       onSaved();
     } catch (err) {
       setError(err.message);
@@ -156,25 +166,28 @@ function AdjustForm({ initialProduct, onCancel, onSaved }) {
     <form className="form-stack" onSubmit={submit}>
       {product ? (
         <div className="picked-product">
-          <span><strong>{product.name}</strong><small>In stock: {formatQuantity(product.stock, product.unit)}</small></span>
+          <span><strong>{product.name}</strong><small>{untracked ? 'Stock not tracked yet' : `In stock: ${formatQuantity(product.stock, product.unit)}`}</small></span>
           {!initialProduct && <button type="button" className="text-button" onClick={() => setProduct(null)}>Change</button>}
         </div>
       ) : (
         <div className="field">
           <span>Product</span>
-          <input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name or scan barcode" />
+          <input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name or scan barcode"
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (matches[0]) pick(matches[0]); } }} />
           {matches.length > 0 && (
             <ul className="pick-list">
               {matches.map((match) => (
-                <li key={match.id}><button type="button" onClick={() => { setProduct(match); setSearch(''); }}>{match.name}<small>{formatQuantity(match.stock, match.unit)} in stock</small></button></li>
+                <li key={match.id}><button type="button" onClick={() => pick(match)}>{match.name}<small>{match.track_stock ? `${formatQuantity(match.stock, match.unit)} in stock` : 'Not tracked yet'}</small></button></li>
               ))}
             </ul>
           )}
+          {search.trim().length >= 2 && searched === search.trim() && !matches.length && <small className="field-hint is-error">No product matches “{search.trim()}”.</small>}
+          {matches.length > 0 && <small className="field-hint">Tap a product in the list (or press Enter for the first one).</small>}
         </div>
       )}
       <div className="segmented" role="group" aria-label="Reason">
         {Object.entries(REASONS).map(([id, option]) => (
-          <button key={id} type="button" aria-pressed={reason === id} onClick={() => setReason(id)}>{option.label}</button>
+          <button key={id} type="button" aria-pressed={reason === id} disabled={untracked && id === 'damaged'} onClick={() => setReason(id)}>{option.label}</button>
         ))}
       </div>
       <label className="field">
@@ -182,10 +195,14 @@ function AdjustForm({ initialProduct, onCancel, onSaved }) {
         <input required inputMode="decimal" value={quantity} onChange={(event) => setQuantity(event.target.value.replace(/[^\d.]/g, ''))} />
       </label>
       <label className="field"><span>Note (optional)</span><input value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} placeholder={reason === 'received' ? 'Supplier invoice no.' : ''} /></label>
+      {untracked && (
+        <p className="pos-notice is-info">Stock isn't tracked for {product.name} yet. Saving turns tracking on, so sales will reduce it from now on.</p>
+      )}
       {after !== null && <p className="hint">Stock will be <strong>{formatQuantity(after, product.unit)}</strong>.</p>}
       {error && <p className="form-message is-error" role="alert">{error}</p>}
       <div className="dialog-footer is-inline">
         <button type="button" className="secondary-button" onClick={onCancel}>Cancel</button>
+        {!product && <span className="field-hint">Choose a product first.</span>}
         <button type="submit" className="primary-button" disabled={!product || quantity === '' || busy}>{busy ? 'Saving…' : REASONS[reason].verb}</button>
       </div>
     </form>

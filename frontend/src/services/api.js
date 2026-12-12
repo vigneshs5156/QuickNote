@@ -98,6 +98,8 @@ export const api = {
   createProduct: (data) => request('/products', { method: 'POST', body: data }),
   updateProduct: (id, data) => request(`/products/${id}`, { method: 'PUT', body: data }),
   deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE' }),
+  uploadProductImage: (id, blob) => request(`/products/${id}/image`, { method: 'PUT', raw: blob, headers: { 'Content-Type': blob.type } }),
+  deleteProductImage: (id) => request(`/products/${id}/image`, { method: 'DELETE' }),
   exportProducts: () => request('/products/export.csv'),
   importProducts: (csvText) => request('/products/import', { method: 'POST', raw: csvText, headers: { 'Content-Type': 'text/csv' } }),
   adjustStock: (data) => request('/inventory/adjust', { method: 'POST', body: data }),
@@ -110,6 +112,8 @@ export const api = {
   bill: (id) => request(`/bills/${id}`),
   voidBill: (id, reason) => request(`/bills/${id}/void`, { method: 'POST', body: { reason } }),
   customers: (q = '') => request(`/customers${query({ q })}`),
+  addCustomer: (data) => request('/customers', { method: 'POST', body: data }),
+  updateCustomer: (id, data) => request(`/customers/${id}`, { method: 'PATCH', body: data }),
   report: (start, end) => request(`/reports/summary${query({ start, end, tz_offset: tz() })}`),
 
   transcribe: (audioBlob) => {

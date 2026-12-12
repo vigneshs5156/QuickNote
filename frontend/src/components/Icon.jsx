@@ -23,6 +23,8 @@
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
   refresh: <path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" />,
   download: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
+  camera: <><path d="M3 8h4l2-3h6l2 3h4v12H3V8Z" /><circle cx="12" cy="13.5" r="3.5" /></>,
+  image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="9.5" r="1.5" /><path d="m21 16-5-5-9 9" /></>,
   print: <><path d="M7 9V3h10v6M7 17H4v-7h16v7h-3" /><path d="M7 14h10v7H7z" /></>,
 };
 

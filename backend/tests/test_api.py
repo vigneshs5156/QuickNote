@@ -67,6 +67,28 @@ def test_products_and_categories(client):
     assert [p["name"] for p in low] == ["Tata Salt 1kg"]
 
 
+def test_product_photos(client):
+    manager, cashier = auth(STATE["manager"]), auth(STATE["cashier"])
+    pid = STATE["Tata Salt 1kg"]
+    jpeg = b"\xff\xd8\xff\xe0" + b"0" * 100
+    assert client.put(f"/api/products/{pid}/image", headers={**cashier, "Content-Type": "image/jpeg"}, content=jpeg).status_code == 403
+    assert client.put(f"/api/products/{pid}/image", headers={**manager, "Content-Type": "image/jpeg"}, content=b"<svg>").status_code == 400
+    assert client.put(f"/api/products/{pid}/image", headers={**manager, "Content-Type": "image/gif"}, content=b"GIF89a").status_code == 400
+    big = b"\xff\xd8\xff" + b"0" * (2 * 1024 * 1024)
+    assert client.put(f"/api/products/{pid}/image", headers={**manager, "Content-Type": "image/jpeg"}, content=big).status_code == 413
+    r = client.put(f"/api/products/{pid}/image", headers={**manager, "Content-Type": "image/jpeg"}, content=jpeg)
+    assert r.status_code == 200, r.text
+    url = r.json()["image_url"]
+    assert url == f"/api/products/{pid}/image?v=1"
+    served = client.get(url)  # no sign-in: <img> tags can't send the token
+    assert served.status_code == 200 and served.content == jpeg and served.headers["content-type"] == "image/jpeg"
+    again = client.put(f"/api/products/{pid}/image", headers={**manager, "Content-Type": "image/jpeg"}, content=jpeg + b"1")
+    assert again.json()["image_url"].endswith("?v=2")
+    assert client.get("/api/products?q=salt", headers=cashier).json()["items"][0]["image_url"].endswith("?v=2")
+    removed = client.delete(f"/api/products/{pid}/image", headers=manager)
+    assert removed.json()["image_url"] is None and client.get(url).status_code == 404
+
+
 def test_quote_gst_discount_and_rounding(client):
     cashier = auth(STATE["cashier"])
     draft = {"items": [{"product_id": STATE["Amul Butter 100g"], "quantity": 2}, {"product_id": STATE["Sugar (loose)"], "quantity": 0.75}]}
@@ -135,6 +157,13 @@ def test_stock_adjustments(client):
     assert client.post("/api/inventory/adjust", headers=manager, json={"product_id": pid, "reason": "correction", "quantity": 26}).json()["stock"] == 26
     assert client.post("/api/inventory/adjust", headers=auth(STATE["cashier"]), json={"product_id": pid, "reason": "received", "quantity": 1}).status_code == 403
 
+    untracked = client.post("/api/products", headers=manager, json={"name": "Masala Tea", "price": 1500, "track_stock": False}).json()["id"]
+    r = client.post("/api/inventory/adjust", headers=manager, json={"product_id": untracked, "reason": "correction", "quantity": 40})
+    assert r.status_code == 400 and "not tracked" in r.json()["detail"]
+    r = client.post("/api/inventory/adjust", headers=manager, json={"product_id": untracked, "reason": "correction", "quantity": 40, "start_tracking": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["track_stock"] is True and r.json()["stock"] == 40
+
 
 def test_report_numbers(client):
     manager = auth(STATE["manager"])
@@ -161,6 +190,20 @@ def test_bill_listing_and_customers(client):
     customers = client.get("/api/customers", headers=auth(STATE["manager"])).json()
     assert customers[0]["phone"] == "9876543210" and customers[0]["visits"] == 1 and customers[0]["total_spent"] == 15100
     assert client.get("/api/customers", headers=cashier).json() == []
+
+
+def test_add_and_edit_customers(client):
+    manager = auth(STATE["manager"])
+    r = client.post("/api/customers", headers=manager, json={"phone": "9000000001", "name": "Lakshmi"})
+    assert r.status_code == 201, r.text
+    assert r.json()["visits"] == 0
+    cid = r.json()["id"]
+    assert client.post("/api/customers", headers=manager, json={"phone": "9000000001"}).status_code == 400
+    assert client.post("/api/customers", headers=manager, json={"phone": "abc"}).status_code == 422
+    assert client.post("/api/customers", headers=auth(STATE["cashier"]), json={"phone": "9000000002"}).status_code == 403
+    r = client.patch(f"/api/customers/{cid}", headers=manager, json={"phone": "9000000003", "name": "Lakshmi R"})
+    assert r.json()["name"] == "Lakshmi R" and r.json()["phone"] == "9000000003"
+    assert any(c["id"] == cid for c in client.get("/api/customers?q=Lakshmi", headers=manager).json())
 
 
 def test_csv_import_export(client):

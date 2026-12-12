@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, TypeDecorator
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, TypeDecorator
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -90,9 +90,18 @@ class Product(Base):
     stock: Mapped[float] = mapped_column(Quantity, default=0)
     reorder_level: Mapped[Optional[float]] = mapped_column(Quantity, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    image_version: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # None = no photo; bumps on each upload
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, onupdate=utcnow)
     category: Mapped[Optional[Category]] = relationship(lazy="joined")
+
+
+class ProductImage(Base):
+    """Product photo, kept in the database so it travels with backups and works on hosts without a disk."""
+    __tablename__ = "product_images"
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), primary_key=True)
+    content_type: Mapped[str] = mapped_column(String(32))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class Customer(Base):

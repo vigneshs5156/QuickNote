@@ -17,10 +17,20 @@ logger = logging.getLogger(__name__)
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    _add_missing_columns()
     with SessionLocal() as db:
         get_settings(db)
         _import_legacy(db)
         db.commit()
+
+
+def _add_missing_columns() -> None:
+    """create_all() won't alter existing tables, so add columns introduced after a database was created."""
+    columns = {column["name"] for column in inspect(engine).get_columns("products")}
+    if "image_version" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE products ADD COLUMN image_version INTEGER"))
+        logger.info("Added products.image_version")
 
 
 def _import_legacy(db: Session) -> None:

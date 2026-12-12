@@ -8,12 +8,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import BillCreate, BillDraft, BillList, BillOut, BillQuote, CustomerOut, Report, TranscribeResponse, VoidRequest
+from models import (
+    BillCreate, BillDraft, BillList, BillOut, BillQuote, CustomerIn, CustomerOut, Report, TranscribeResponse, VoidRequest,
+)
 from services.billing import bill_out, create_bill, price_draft, void_bill
 from services.extraction import extract_items, normalize_audio_mime_type, transcribe_and_extract_from_audio
 from services.matching import match_extracted_items
 from services.reports import build_report, local_day_bounds
-from services.security import current_user, is_manager, require_role
+from services.security import audit, current_user, is_manager, require_role
 from services.transcription import transcribe as whisper_transcribe
 from tables import Bill, BillItem, Customer, User
 
@@ -103,6 +105,46 @@ def list_customers(q: str = "", user: User = Depends(current_user), db: Session 
     return [CustomerOut(id=c.id, phone=c.phone, name=c.name, visits=visits, total_spent=int(spent),
                         last_visit=last.replace(tzinfo=timezone.utc) if last and last.tzinfo is None else last)
             for c, visits, spent, last in rows]
+
+
+def _customer_out(db: Session, customer: Customer) -> CustomerOut:
+    visits, spent, last = db.execute(
+        select(func.count(Bill.id), func.coalesce(func.sum(Bill.total), 0), func.max(Bill.created_at))
+        .where(Bill.customer_id == customer.id, Bill.status == "paid")).one()
+    return CustomerOut(id=customer.id, phone=customer.phone, name=customer.name, visits=visits, total_spent=int(spent),
+                       last_visit=last.replace(tzinfo=timezone.utc) if last and last.tzinfo is None else last)
+
+
+def _phone_taken(db: Session, phone: str, customer_id: int | None = None) -> None:
+    query = select(Customer.id).where(Customer.phone == phone)
+    if customer_id is not None:
+        query = query.where(Customer.id != customer_id)
+    if db.scalar(query) is not None:
+        raise HTTPException(status_code=400, detail=f"A customer with phone {phone} already exists.")
+
+
+@router.post("/customers", response_model=CustomerOut, status_code=201)
+def add_customer(payload: CustomerIn, user: User = Depends(require_role("manager")), db: Session = Depends(get_db)):
+    _phone_taken(db, payload.phone)
+    customer = Customer(phone=payload.phone, name=payload.name)
+    db.add(customer)
+    db.flush()
+    audit(db, user, "customer.created", customer_id=customer.id, phone=customer.phone)
+    db.commit()
+    return _customer_out(db, customer)
+
+
+@router.patch("/customers/{customer_id}", response_model=CustomerOut)
+def edit_customer(customer_id: int, payload: CustomerIn, user: User = Depends(require_role("manager")),
+                  db: Session = Depends(get_db)):
+    customer = db.get(Customer, customer_id)
+    if customer is None:
+        raise HTTPException(status_code=404, detail="No such customer.")
+    _phone_taken(db, payload.phone, customer_id)
+    customer.phone, customer.name = payload.phone, payload.name
+    audit(db, user, "customer.updated", customer_id=customer.id, phone=customer.phone)
+    db.commit()
+    return _customer_out(db, customer)
 
 
 # ── Reports ─────────────────────────────────────────────────────────────────

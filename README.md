@@ -77,6 +77,8 @@ npm run dev                     # http://localhost:5173, /api is proxied to :800
 
 On first visit the app shows **Set up your store**. Create the owner account there, then fill in the store details (name, address, GSTIN, receipt footer) under Settings. Add staff under Staff.
 
+Managers and owners can add products from the Products page or straight from the billing screen (the **New product** tile, or **Add it as a new product** when a search or barcode finds nothing). Each product can have a photo, taken with the tablet camera or picked from the gallery. Photos are shrunk to about 640px in the browser and stored in the database, so they are included in backups. Photo URLs are public, because `<img>` tags can't send the sign-in token.
+
 Without `DATABASE_URL` the data lives in `backend/orders.sqlite3`. Menus and orders from the earlier voice-ordering version are imported into products and bills automatically on first start. The old tables are kept as `legacy_menu_items` and `legacy_orders`.
 
 Voice entry needs an API key. Everything else works without one.

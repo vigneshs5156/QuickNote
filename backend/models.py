@@ -128,6 +128,7 @@ class ProductOut(BaseModel):
     reorder_level: Optional[float]
     low_stock: bool
     active: bool
+    image_url: Optional[str] = None
 
 
 class ProductList(BaseModel):
@@ -147,6 +148,7 @@ class StockAdjustment(BaseModel):
     reason: Literal["received", "damaged", "correction"]
     quantity: float = Field(ge=0)  # received/damaged: amount; correction: counted stock
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    start_tracking: bool = False  # turn stock tracking on for a product that doesn't track it yet
 
 
 class StockMovementOut(BaseModel):
@@ -254,6 +256,11 @@ class VoidRequest(BaseModel):
 
 
 # --- Customers ---
+
+class CustomerIn(BaseModel):
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9]{6,15}$")]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+
 
 class CustomerOut(BaseModel):
     id: int

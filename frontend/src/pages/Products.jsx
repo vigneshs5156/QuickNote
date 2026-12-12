@@ -1,30 +1,10 @@
 import { useRef, useState } from 'react';
 import Icon from '../components/Icon';
+import ProductDialog, { ProductThumb } from '../components/ProductDialog';
 import Dialog from '../components/ui/Dialog';
-import { downloadText, formatMoney, formatPercent, formatQuantity, toPaise, toRupeeText } from '../lib/format';
+import { downloadText, formatMoney, formatPercent, formatQuantity, margin } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { api } from '../services/api';
-
-const UNITS = [['pcs', 'Piece'], ['pack', 'Pack'], ['kg', 'Kilogram'], ['g', 'Gram'], ['l', 'Litre'], ['ml', 'Millilitre']];
-const GST_RATES = [0, 5, 12, 18, 28];
-
-const emptyForm = {
-  name: '', barcode: '', category_id: '', unit: 'pcs', mrp: '', price: '', cost: '', gst_rate: '0',
-  track_stock: true, opening_stock: '', reorder_level: '', active: true,
-};
-
-const toForm = (product) => ({
-  name: product.name, barcode: product.barcode || '', category_id: product.category_id ? String(product.category_id) : '',
-  unit: product.unit, mrp: toRupeeText(product.mrp), price: toRupeeText(product.price), cost: toRupeeText(product.cost),
-  gst_rate: String(product.gst_rate), track_stock: product.track_stock, opening_stock: '',
-  reorder_level: product.reorder_level === null ? '' : String(product.reorder_level), active: product.active,
-});
-
-function margin(price, cost, gstRate) {
-  if (price === null || cost === null || !price) return null;
-  const net = price / (1 + gstRate / 100);
-  return ((net - cost) / net) * 100;
-}
 
 export default function Products() {
   const [search, setSearch] = useState('');
@@ -115,10 +95,13 @@ export default function Products() {
                   const m = margin(product.price, product.cost, product.gst_rate);
                   return (
                     <tr key={product.id} className={product.active ? '' : 'is-void-row'}>
-                      <td>
+                      <td className="product-cell">
+                        <ProductThumb product={product} size={40} />
+                        <span>
                         <button type="button" className="link-button product-link" onClick={() => setEditing(product)}>{product.name}</button>
                         {!product.active && <span className="badge">Hidden</span>}
                         {product.barcode && <small className="line-meta">{product.barcode}</small>}
+                        </span>
                       </td>
                       <td>{product.category_name || '—'}</td>
                       <td className="num">{product.mrp ? formatMoney(product.mrp) : '—'}</td>
@@ -144,110 +127,6 @@ export default function Products() {
       <CategoriesDialog open={managingCategories} categories={categories.data || []} onClose={() => setManagingCategories(false)}
         onChanged={() => { categories.reload(); products.reload(); }} />
     </>
-  );
-}
-
-function ProductDialog({ product, categories, onClose, onSaved }) {
-  const isNew = product === 'new';
-  return (
-    <Dialog open={Boolean(product)} title={isNew ? 'Add product' : 'Edit product'} onClose={onClose} wide>
-      {product && <ProductForm key={isNew ? 'new' : product.id} product={isNew ? null : product} categories={categories} onCancel={onClose} onSaved={onSaved} />}
-    </Dialog>
-  );
-}
-
-function ProductForm({ product, categories, onCancel, onSaved }) {
-  const [form, setForm] = useState(product ? toForm(product) : emptyForm);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const set = (field) => (event) => setForm({ ...form, [field]: event.target.type === 'checkbox' ? event.target.checked : event.target.value });
-
-  const price = toPaise(form.price);
-  const cost = toPaise(form.cost);
-  const m = margin(price, cost, Number(form.gst_rate));
-
-  async function submit(event) {
-    event.preventDefault();
-    setError('');
-    if (price === null) { setError('Enter the selling price in rupees, e.g. 58 or 58.50.'); return; }
-    for (const [field, label] of [['mrp', 'MRP'], ['cost', 'Cost price']]) {
-      if (form[field] && toPaise(form[field]) === null) { setError(`${label} must be in rupees, e.g. 45.50.`); return; }
-    }
-    const data = {
-      name: form.name, barcode: form.barcode.trim() || null, category_id: form.category_id ? Number(form.category_id) : null,
-      unit: form.unit, mrp: toPaise(form.mrp), price, cost, gst_rate: Number(form.gst_rate), track_stock: form.track_stock,
-      reorder_level: form.reorder_level === '' ? null : Number(form.reorder_level), active: form.active,
-    };
-    if (!product) data.opening_stock = Number(form.opening_stock) || 0;
-    setBusy(true);
-    try {
-      if (product) await api.updateProduct(product.id, data);
-      else await api.createProduct(data);
-      onSaved();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    if (!window.confirm(`Delete ${product.name}? If it was ever sold it is hidden instead, so old bills stay intact.`)) return;
-    setBusy(true);
-    try {
-      await api.deleteProduct(product.id);
-      onSaved();
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="form-grid" onSubmit={submit}>
-      <label className="field span-2"><span>Product name</span><input required autoFocus maxLength={120} value={form.name} onChange={set('name')} placeholder="e.g. Amul Butter 100g" /></label>
-      <label className="field"><span>Barcode (scan into this box)</span><input value={form.barcode} maxLength={64} onChange={set('barcode')} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} /></label>
-      <label className="field">
-        <span>Category</span>
-        <select className="select" value={form.category_id} onChange={set('category_id')}>
-          <option value="">No category</option>
-          {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-        </select>
-      </label>
-      <label className="field">
-        <span>Sold by</span>
-        <select className="select" value={form.unit} onChange={set('unit')}>{UNITS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-      </label>
-      <label className="field">
-        <span>GST rate</span>
-        <select className="select" value={form.gst_rate} onChange={set('gst_rate')}>
-          {[...new Set([...GST_RATES, Number(form.gst_rate)])].map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
-        </select>
-      </label>
-      <label className="field"><span>MRP (₹, optional)</span><input inputMode="decimal" value={form.mrp} onChange={set('mrp')} /></label>
-      <label className="field"><span>Selling price (₹, incl. GST) per {form.unit}</span><input required inputMode="decimal" value={form.price} onChange={set('price')} /></label>
-      <label className="field"><span>Cost price (₹, excl. GST)</span><input inputMode="decimal" value={form.cost} onChange={set('cost')} placeholder="Needed for profit" /></label>
-      <div className="field margin-preview">
-        <span>Margin</span>
-        <strong className={m !== null && m < 0 ? 'is-loss' : ''}>{m === null ? '—' : `${formatPercent(m)}${m < 0 ? ' (loss)' : ''}`}</strong>
-      </div>
-      <label className="switch span-2"><input type="checkbox" checked={form.track_stock} onChange={set('track_stock')} /><span>Track stock for this product</span></label>
-      {form.track_stock && (
-        <>
-          {!product && <label className="field"><span>Opening stock ({form.unit})</span><input inputMode="decimal" value={form.opening_stock} onChange={set('opening_stock')} placeholder="0" /></label>}
-          {product && <div className="field"><span>Current stock</span><strong>{formatQuantity(product.stock, product.unit)}</strong><small className="line-meta">Change it under Stock.</small></div>}
-          <label className="field"><span>Reorder when stock falls to</span><input inputMode="decimal" value={form.reorder_level} onChange={set('reorder_level')} placeholder="Optional" /></label>
-        </>
-      )}
-      <label className="switch span-2"><input type="checkbox" checked={form.active} onChange={set('active')} /><span>On sale (untick to hide it from billing)</span></label>
-      {error && <p className="form-message is-error span-2" role="alert">{error}</p>}
-      <div className="dialog-footer is-inline span-2">
-        {product && <button type="button" className="secondary-button danger-text" disabled={busy} onClick={remove}>Delete</button>}
-        <span className="dialog-spacer" />
-        <button type="button" className="secondary-button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Saving…' : product ? 'Save changes' : 'Add product'}</button>
-      </div>
-    </form>
   );
 }
 

@@ -3,7 +3,8 @@ import AudioRecorder from '../components/AudioRecorder';
 import BillDialog from '../components/BillDialog';
 import Icon from '../components/Icon';
 import PaymentDialog from '../components/PaymentDialog';
-import { useApp } from '../lib/appContext';
+import ProductDialog, { ProductThumb } from '../components/ProductDialog';
+import { hasRole, useApp } from '../lib/appContext';
 import { formatMoney, formatQuantity, toPaise } from '../lib/format';
 import { api } from '../services/api';
 
@@ -29,7 +30,9 @@ function parseEntry(raw) {
 }
 
 export default function Pos() {
-  const { settings } = useApp();
+  const { settings, user } = useApp();
+  const canEditProducts = hasRole(user, 'manager');
+  const [newProduct, setNewProduct] = useState(null); // null | { name?, barcode? } pre-fill for the add dialog
   const [cart, setCart] = useState([]);
   const [discount, setDiscount] = useState(EMPTY_DISCOUNT);
   const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
@@ -39,6 +42,8 @@ export default function Pos() {
   const [highlight, setHighlight] = useState(0);
   const [notice, setNotice] = useState(null);
   const [frequent, setFrequent] = useState([]);
+  const [catalog, setCatalog] = useState({ products: [], categories: [] });
+  const [shelf, setShelf] = useState(null); // 'frequent' | 'all' | category id
   const [held, setHeld] = useState(readHeld);
   const [showHeld, setShowHeld] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -59,6 +64,14 @@ export default function Pos() {
     api.frequentProducts().then((data) => setFrequent(data.items)).catch(() => {});
   }, []);
   useEffect(loadFrequent, [loadFrequent]);
+
+  // Every product on sale, so the cashier can tap instead of typing.
+  const loadCatalog = useCallback(() => {
+    Promise.all([api.products({ limit: 2000 }), api.categories()])
+      .then(([products, categories]) => setCatalog({ products: products.items, categories }))
+      .catch(() => {});
+  }, []);
+  useEffect(loadCatalog, [loadCatalog]);
 
   // Search as you type (scanners type fast and press Enter, which is handled separately).
   useEffect(() => {
@@ -132,7 +145,9 @@ export default function Pos() {
       try {
         addProduct(await api.productByBarcode(text), quantity);
       } catch (error) {
-        setNotice({ tone: 'error', text: error.status === 404 ? `No product with barcode ${text}. Add it under Products.` : error.message });
+        setNotice(error.status === 404
+          ? { tone: 'error', text: `No product with barcode ${text}.`, add: { barcode: text } }
+          : { tone: 'error', text: error.message });
       }
       return;
     }
@@ -142,7 +157,7 @@ export default function Pos() {
       setEntry('');
       setResults([]);
     } else {
-      setNotice({ tone: 'error', text: `Nothing matches “${text}”.` });
+      setNotice({ tone: 'error', text: `Nothing matches “${text}”.`, add: { name: text } });
     }
   }
 
@@ -225,6 +240,7 @@ export default function Pos() {
       clearBill();
       setCompleted(bill);
       loadFrequent();
+      loadCatalog(); // stock levels changed
       if (autoPrint) setTimeout(() => window.print(), 50);
     } catch (error) {
       setSaleError(error.message);
@@ -237,7 +253,7 @@ export default function Pos() {
   // the search box, so a barcode scanner never loses characters (e.g. just after a dialog closes).
   useEffect(() => {
     function onKey(event) {
-      if (paying || completed) return;
+      if (paying || completed || newProduct) return;
       const target = event.target;
       const inField = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
       if (!inField && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
@@ -256,6 +272,18 @@ export default function Pos() {
   const q = quote.data;
   const quoteLines = Object.fromEntries((q?.items || []).map((line) => [line.product_id, line]));
   const itemCount = cart.reduce((sum, line) => sum + (WHOLE.has(line.product.unit) ? line.quantity : 1), 0);
+  const shelves = [
+    ...(frequent.length ? [{ key: 'frequent', label: 'Best sellers', count: frequent.length }] : []),
+    { key: 'all', label: 'All', count: catalog.products.length },
+    ...catalog.categories
+      .map((category) => ({ key: category.id, label: category.name, count: catalog.products.filter((product) => product.category_id === category.id).length }))
+      .filter((item) => item.count > 0),
+  ];
+  const activeShelf = shelves.some((item) => item.key === shelf) ? shelf : shelves[0].key;
+  const shelfProducts = activeShelf === 'frequent' ? frequent
+    : activeShelf === 'all' ? catalog.products
+      : catalog.products.filter((product) => product.category_id === activeShelf);
+  const inCart = Object.fromEntries(cart.map((line) => [line.product.id, line.quantity]));
   const canPay = cart.length > 0 && q && !quote.error && q.items.length === cart.length;
 
   return (
@@ -276,7 +304,8 @@ export default function Pos() {
                 <li key={product.id} id={`pos-result-${index}`} role="option" aria-selected={index === highlight}
                   onMouseDown={(event) => { event.preventDefault(); addProduct(product, parseEntry(entry).quantity); setEntry(''); setResults([]); }}
                   onMouseEnter={() => setHighlight(index)}>
-                  <span>
+                  <ProductThumb product={product} size={40} />
+                  <span className="result-text">
                     <strong>{product.name}</strong>
                     <small>{[product.barcode, product.category_name, product.track_stock ? `${formatQuantity(product.stock, product.unit)} in stock` : null].filter(Boolean).join(' · ')}</small>
                   </span>
@@ -286,7 +315,17 @@ export default function Pos() {
             </ul>
           )}
         </form>
-        {notice && <p className={`pos-notice is-${notice.tone}`} role="status">{notice.text}</p>}
+        {notice && (
+          <div className={`pos-notice is-${notice.tone}`} role="status">
+            <span>{notice.text}</span>
+            {notice.add && canEditProducts && (
+              <button type="button" className="notice-action" onClick={() => { setNewProduct(notice.add); setNotice(null); }}>
+                <Icon name="plus" size={15} /> Add it as a new product
+              </button>
+            )}
+            {notice.add && !canEditProducts && <span> Ask a manager to add it.</span>}
+          </div>
+        )}
 
         <div className="admin-card cart-card">
           {cart.length ? (
@@ -307,22 +346,50 @@ export default function Pos() {
             <div className="cart-empty">
               <span className="empty-icon"><Icon name="bag" size={22} /></span>
               <h2>New bill</h2>
-              <p>Scan a barcode, type a product name, tap a best seller or use voice entry.</p>
+              <p>Scan a barcode, type a product name, tap a product below or use voice entry.</p>
             </div>
           )}
         </div>
 
-        <section className="admin-card quick-card" aria-labelledby="quick-title">
-          <h2 id="quick-title">Best sellers</h2>
-          {frequent.length ? (
-            <div className="quick-grid">
-              {frequent.map((product) => (
-                <button key={product.id} type="button" className="quick-item" onClick={() => { addProduct(product); focusSearch(); }}>
-                  <span>{product.name}</span><strong>{formatMoney(product.price)}</strong>
+        <section className="admin-card shelf-card" aria-labelledby="quick-title">
+          <div className="shelf-head">
+            <h2 id="quick-title">Products</h2>
+            <div className="shelf-tabs" role="tablist" aria-label="Product groups">
+              {shelves.map((item) => (
+                <button key={item.key} type="button" role="tab" aria-selected={item.key === activeShelf}
+                  onClick={() => { setShelf(item.key); focusSearch(); }}>
+                  {item.label}<span className="tab-count">{item.count}</span>
                 </button>
               ))}
             </div>
-          ) : <p className="admin-empty">Your most-sold products will appear here for one-tap billing.</p>}
+          </div>
+          <div className="product-shelf" role="tabpanel">
+            {canEditProducts && (
+              <button type="button" className="product-tile is-add" onClick={() => setNewProduct({})}>
+                <span className="tile-add-icon"><Icon name="plus" size={26} /></span>
+                <span className="tile-name">New product</span>
+              </button>
+            )}
+            {shelfProducts.map((product) => {
+              const out = product.track_stock && product.stock <= 0;
+              const qty = inCart[product.id];
+              return (
+                <button key={product.id} type="button" className={`product-tile${out ? ' is-out' : ''}${qty ? ' in-cart' : ''}`}
+                  onClick={() => { addProduct(product); focusSearch(); }} aria-label={`Add ${product.name}, ${formatMoney(product.price)} per ${product.unit}`}>
+                  <span className="tile-media">
+                    <ProductThumb product={product} />
+                    {out && <span className="tile-flag">Out of stock</span>}
+                    {qty ? <span className="cart-badge">{formatQuantity(qty, product.unit)}</span> : null}
+                  </span>
+                  <span className="tile-name">{product.name}</span>
+                  <span className="tile-price">{formatMoney(product.price)}<small>/{product.unit}</small></span>
+                </button>
+              );
+            })}
+          </div>
+          {!shelfProducts.length && (
+            <p className="admin-empty">{catalog.products.length ? 'No products in this group.' : canEditProducts ? 'No products yet. Tap “New product” to add your first one.' : 'No products yet. Ask a manager to add them.'}</p>
+          )}
         </section>
         <AudioRecorder onItems={handleVoiceItems} onProcessingChange={setIsTranscribing} disabled={paying} />
       </section>
@@ -396,6 +463,16 @@ export default function Pos() {
         </div>
       </aside>
 
+      <ProductDialog product={newProduct ? 'new' : null} initial={newProduct || undefined} categories={catalog.categories}
+        onClose={() => { setNewProduct(null); focusSearch(); }}
+        onSaved={(product) => {
+          setNewProduct(null);
+          loadCatalog();
+          if (product?.active) addProduct(product);
+          setEntry('');
+          setResults([]);
+          focusSearch();
+        }} />
       <PaymentDialog open={paying} total={q?.total ?? 0} error={saleError} onClose={() => { setPaying(false); setSaleError(''); focusSearch(); }} onConfirm={completeSale} />
       <BillDialog bill={completed} onClose={() => { setCompleted(null); focusSearch(); }}
         primaryAction={<button type="button" className="primary-button" data-autofocus onClick={() => { setCompleted(null); focusSearch(); }}>New bill <kbd>Enter</kbd></button>} />

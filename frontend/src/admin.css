@@ -324,3 +324,55 @@
   .admin-two-column { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
   .kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+/* ── Platform admin console (#/admin) ───────────────────────────────────── */
+.site-header.is-admin { background: #312E81; } /* a different colour, so nobody mistakes it for a shop's screen */
+.admin-kpis { margin-bottom: 24px; }
+.field > textarea {
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  resize: vertical;
+}
+.field > textarea:focus { outline: 2px solid var(--primary-action); outline-offset: 2px; }
+.store-detail { gap: 20px; }
+.detail-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; font-size: 14px; }
+.detail-list dt { color: var(--text-muted); font-weight: 600; }
+.detail-list dd { margin: 0; overflow-wrap: anywhere; }
+.detail-heading { margin-bottom: 8px; font-size: 15px; font-weight: 700; }
+.status-panel { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 14px; }
+.status-panel.is-suspended { border-color: var(--error-text); background: var(--error-light); }
+.temp-password { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 22px; font-weight: 700; letter-spacing: .04em; user-select: all; }
+.activity-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.activity-list li { display: grid; grid-template-columns: 130px 1fr; gap: 12px; }
+@media (max-width: 560px) {
+  .detail-list, .activity-list li { grid-template-columns: 1fr; gap: 2px; }
+  .detail-list dd { margin-bottom: 6px; }
+}
+
+/* ── Plan & billing ─────────────────────────────────────────────────────── */
+.form-message.is-warning { background: var(--warning-light); color: var(--warning-text); }
+.plan-reminder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; background: var(--warning-light); color: var(--warning-text); font-size: 14px; font-weight: 600; }
+.plan-reminder.is-due { background: var(--error-light); color: var(--error-text); }
+.plan-reminder a { margin-inline-start: auto; color: inherit; text-decoration: underline; }
+.current-plan.is-due { border-color: var(--error-text); }
+.usage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.usage-item { display: grid; gap: 4px; margin: 0; font-size: 13px; color: var(--text-muted); }
+.usage-item strong { color: var(--text-primary); font-size: 18px; }
+.usage-item strong.is-full { color: var(--error-text); }
+.usage-item meter { width: 100%; height: 8px; }
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px; }
+.plan-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.plan-card.is-current { border: 2px solid var(--primary-action); }
+.plan-card h3 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.plan-price { margin-top: 6px; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.plan-price small { color: var(--text-muted); font-size: 14px; font-weight: 500; }
+.plan-features { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.plan-features li { display: flex; align-items: center; gap: 6px; }
+.plan-features li.is-missing { color: var(--text-muted); text-decoration: line-through; }
+.plan-card > button { margin-top: auto; }

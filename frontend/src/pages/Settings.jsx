@@ -1,28 +1,9 @@
 import { useState } from 'react';
 import { hasRole, useApp } from '../lib/appContext';
+import { actionLabel, describeDetail } from '../lib/activity';
 import { formatDateTime } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { api } from '../services/api';
-
-const ACTION_LABELS = {
-  'store.setup': 'Store set up', 'settings.updated': 'Settings changed', 'user.created': 'Staff added', 'user.updated': 'Staff changed',
-  'user.password_changed': 'Password changed', 'bill.void': 'Bill cancelled', 'bill.discount': 'Discount given',
-  'product.created': 'Product added', 'product.updated': 'Product changed', 'product.hidden': 'Product hidden',
-  'product.deleted': 'Product deleted', 'product.import': 'Products imported', 'stock.adjusted': 'Stock adjusted',
-};
-
-function describe(detail) {
-  try {
-    const data = JSON.parse(detail);
-    return Object.entries(data).map(([key, value]) => {
-      let text = typeof value === 'object' ? JSON.stringify(value) : String(value);
-      if (['total', 'discount', 'subtotal', 'price'].includes(key) && typeof value === 'number') text = `₹${(value / 100).toFixed(2)}`;
-      return `${key.replaceAll('_', ' ')}: ${text}`;
-    }).join(' · ');
-  } catch {
-    return detail;
-  }
-}
 
 export default function Settings() {
   const { user } = useApp();
@@ -66,6 +47,7 @@ function StoreForm() {
     <form className="admin-card form-grid" onSubmit={submit}>
       <div className="admin-card-heading span-2"><div><h2>Store details</h2><p>Printed at the top and bottom of every receipt.</p></div></div>
       <label className="field"><span>Store name</span><input required maxLength={120} value={form.name} onChange={set('name')} /></label>
+      <label className="field"><span>Store code (staff type this to sign in)</span><input readOnly value={form.code} /></label>
       <label className="field"><span>Phone</span><input maxLength={40} value={form.phone} onChange={set('phone')} /></label>
       <label className="field span-2"><span>Address</span><input maxLength={300} value={form.address} onChange={set('address')} /></label>
       <label className="field"><span>GSTIN</span><input maxLength={20} value={form.gstin} onChange={set('gstin')} placeholder="e.g. 33ABCDE1234F1Z5" /></label>
@@ -122,8 +104,8 @@ function ActivityLog() {
                 <tr key={entry.id}>
                   <td className="nowrap">{formatDateTime(entry.created_at)}</td>
                   <td>{entry.user_name}</td>
-                  <td>{ACTION_LABELS[entry.action] || entry.action}</td>
-                  <td className="audit-detail">{describe(entry.detail)}</td>
+                  <td>{actionLabel(entry.action)}</td>
+                  <td className="audit-detail">{describeDetail(entry.detail)}</td>
                 </tr>
               ))}
             </tbody>

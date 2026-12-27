@@ -9,13 +9,14 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import (
-    BillCreate, BillDraft, BillList, BillOut, BillQuote, CustomerIn, CustomerOut, Report, TranscribeResponse, VoidRequest,
+    BillCreate, BillDraft, BillList, BillOut, BillQuote, CustomerIn, CustomerOut, Report, TranscribeResponse,
 )
-from services.billing import bill_out, create_bill, price_draft, void_bill
+from services.billing import bill_out, create_bill, price_draft
 from services.extraction import extract_items, normalize_audio_mime_type, transcribe_and_extract_from_audio
 from services.matching import match_extracted_items
 from services.reports import build_report, local_day_bounds
 from services.security import audit, current_user, is_manager, require_role
+from services.subscriptions import check_voice_entry
 from services.transcription import transcribe as whisper_transcribe
 from tables import Bill, BillItem, Customer, User
 
@@ -43,7 +44,7 @@ def quote_bill(payload: BillDraft, user: User = Depends(current_user), db: Sessi
 @router.post("/bills", response_model=BillOut, status_code=201)
 def save_bill(payload: BillCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
     bill = create_bill(db, payload, user)
-    logger.info("Bill #%d by %s: ₹%.2f", bill.id, user.username, bill.total / 100)
+    logger.info("Bill %d/#%d by %s: ₹%.2f", bill.store_id, bill.number, user.username, bill.total / 100)
     return bill_out(db.get(Bill, bill.id), is_manager(user))
 
 
@@ -60,10 +61,12 @@ def list_bills(start: date, end: date, tz_offset: int = TZ_OFFSET, q: str = "", 
     if status in ("paid", "void"):
         query = query.where(Bill.status == status)
     term = q.strip().lstrip("#")
-    if term:
+    if q.strip().startswith("#") and term.isdigit():  # "#12" is bill number 12, not any 12 in a phone
+        query = query.where(Bill.number == int(term))
+    elif term:
         matches = [Bill.id.in_(select(BillItem.bill_id).where(BillItem.name.ilike(f"%{term}%")))]
         if term.isdigit():
-            matches.append(Bill.id == int(term))
+            matches.append(Bill.number == int(term))
             matches.append(Bill.customer_id.in_(select(Customer.id).where(Customer.phone.contains(term))))
         query = query.where(or_(*matches))
     limit = 2000
@@ -78,14 +81,6 @@ def get_bill(bill_id: int, user: User = Depends(current_user), db: Session = Dep
     if bill is None:
         raise HTTPException(status_code=404, detail="No such bill.")
     return bill_out(bill, is_manager(user))
-
-
-@router.post("/bills/{bill_id}/void", response_model=BillOut)
-def cancel_bill(bill_id: int, payload: VoidRequest, user: User = Depends(require_role("manager")), db: Session = Depends(get_db)):
-    bill = db.get(Bill, bill_id)
-    if bill is None:
-        raise HTTPException(status_code=404, detail="No such bill.")
-    return bill_out(void_bill(db, bill, payload.reason, user), True)
 
 
 # ── Customers ───────────────────────────────────────────────────────────────
@@ -162,6 +157,7 @@ def report(start: date, end: date, tz_offset: int = TZ_OFFSET, _: User = Depends
 async def transcribe_audio(file: UploadFile = File(...), _: User = Depends(current_user), db: Session = Depends(get_db)):
     """Speech → products and quantities, matched to the catalogue. Unmatched names are returned for the cashier to fix."""
     audio_bytes = await file.read()
+    check_voice_entry(db)
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
     if len(audio_bytes) > 15_000_000:

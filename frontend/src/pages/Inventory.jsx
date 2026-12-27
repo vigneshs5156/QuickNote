@@ -87,7 +87,7 @@ export default function Inventory() {
                     <tr key={move.id}>
                       <td className="nowrap">{formatDateTime(move.created_at)}</td>
                       <td><button type="button" className="link-button product-link" onClick={() => showProduct({ id: move.product_id, name: move.product_name })}>{move.product_name}</button></td>
-                      <td>{MOVEMENT_LABELS[move.reason] || move.reason}{move.bill_id ? ` · bill #${move.bill_id}` : ''}</td>
+                      <td>{MOVEMENT_LABELS[move.reason] || move.reason}{move.bill_number ? ` · bill #${move.bill_number}` : ''}</td>
                       <td className={`num ${move.change < 0 ? 'is-loss' : 'is-gain'}`}>{move.change > 0 ? '+' : '−'}{formatQuantity(Math.abs(move.change), move.unit)}</td>
                       <td className="num">{formatQuantity(move.stock_after, move.unit)}</td>
                       <td>{move.user_name}</td>

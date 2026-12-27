@@ -10,15 +10,28 @@ STATE: dict = {}
 TODAY = datetime.now(timezone.utc).date().isoformat()
 
 
-def test_first_run_setup_and_login(client):
-    assert client.get("/api/auth/status").json()["needs_setup"] is True
+CODE = "fresh-mart"
+
+
+def login(client, username, password, code=CODE):
+    return client.post("/api/auth/login", json={"store_code": code, "username": username, "password": password})
+
+
+def test_signup_and_login(client):
+    assert client.get("/api/auth/status").json() == {"signup_enabled": True}
     assert client.get("/api/products").status_code == 401
-    r = client.post("/api/auth/setup", json={"store_name": "Fresh Mart", "full_name": "Ravi Owner", "username": "Ravi", "password": "owner-pass-1"})
+    r = client.post("/api/auth/signup", json={"store_name": "Fresh Mart", "store_code": "Fresh-Mart", "full_name": "Ravi Owner", "username": "Ravi", "password": "owner-pass-1"})
     assert r.status_code == 201, r.text
     STATE["owner"] = r.json()["token"]
     assert r.json()["user"]["username"] == "ravi"
-    assert client.post("/api/auth/setup", json={"store_name": "X", "full_name": "Y", "username": "zzz", "password": "12345678"}).status_code == 409
-    assert client.get("/api/auth/status").json() == {"needs_setup": False, "store_name": "Fresh Mart"}
+    taken = {"store_name": "X", "store_code": CODE, "full_name": "Y", "username": "zzz", "password": "12345678"}
+    assert client.post("/api/auth/signup", json=taken).status_code == 409
+    assert client.post("/api/auth/signup", json={**taken, "store_code": "admin"}).status_code == 400
+    assert client.post("/api/auth/signup", json={**taken, "store_code": "-bad code"}).status_code == 422
+    settings = client.get("/api/settings", headers=auth(STATE["owner"])).json()
+    assert (settings["name"], settings["code"]) == ("Fresh Mart", CODE)
+    assert login(client, "ravi", "owner-pass-1").status_code == 200
+    assert login(client, "ravi", "owner-pass-1", code="other-store").status_code == 401
 
 
 def test_staff_accounts_and_roles(client):
@@ -27,7 +40,7 @@ def test_staff_accounts_and_roles(client):
         r = client.post("/api/users", headers=owner, json={"username": username, "full_name": username.title(), "role": role, "password": f"{username}-pass-1"})
         assert r.status_code == 201, r.text
         STATE[f"{role}_id"] = r.json()["id"]
-        STATE[role] = client.post("/api/auth/login", json={"username": username, "password": f"{username}-pass-1"}).json()["token"]
+        STATE[role] = login(client, username, f"{username}-pass-1").json()["token"]
     assert client.get("/api/users", headers=auth(STATE["manager"])).status_code == 403
     assert client.post("/api/categories", headers=auth(STATE["cashier"]), json={"name": "Dairy"}).status_code == 403
     me = client.get("/api/users", headers=owner).json()
@@ -38,8 +51,9 @@ def test_staff_accounts_and_roles(client):
 
 def test_login_lockout(client):
     for _ in range(5):
-        assert client.post("/api/auth/login", json={"username": "ghost", "password": "nope"}).status_code == 401
-    assert client.post("/api/auth/login", json={"username": "ghost", "password": "nope"}).status_code == 429
+        assert login(client, "ghost", "nope").status_code == 401
+    assert login(client, "ghost", "nope").status_code == 429
+    assert login(client, "ghost", "nope", code="another-store").status_code == 401  # locked per store
 
 
 def test_products_and_categories(client):
@@ -119,6 +133,7 @@ def test_create_bill_payments_and_stock(client):
     assert r.status_code == 201, r.text
     bill = r.json()
     STATE["bill"] = bill["id"]
+    assert bill["number"] == 1
     assert bill["change_due"] == 10000 and bill["cashier_name"] == "Arun" and bill["cost_total"] is None
     assert bill["customer_name"] == "Lakshmi"
     manager = auth(STATE["manager"])
@@ -135,25 +150,26 @@ def test_create_bill_payments_and_stock(client):
     })
     assert r.status_code == 201, r.text
     STATE["bill2"] = r.json()["id"]
+    assert r.json()["number"] == 2
 
 
-def test_void_restores_stock_and_is_manager_only(client):
+def test_paid_bills_cannot_be_cancelled(client):
     bill_id = STATE["bill2"]
-    assert client.post(f"/api/bills/{bill_id}/void", headers=auth(STATE["cashier"]), json={"reason": "mistake"}).status_code == 403
-    r = client.post(f"/api/bills/{bill_id}/void", headers=auth(STATE["manager"]), json={"reason": "Customer left"})
-    assert r.status_code == 200 and r.json()["status"] == "void"
-    assert client.post(f"/api/bills/{bill_id}/void", headers=auth(STATE["manager"]), json={"reason": "again"}).status_code == 409
+    r = client.post(f"/api/bills/{bill_id}/void", headers=auth(STATE["owner"]), json={"reason": "Customer left"})
+    assert r.status_code in (404, 405)
+    assert client.get(f"/api/bills/{bill_id}", headers=auth(STATE["manager"])).json()["status"] == "paid"
     salt = client.get("/api/products/barcode/8904043901015", headers=auth(STATE["manager"])).json()
-    assert salt["stock"] == 3
+    assert salt["stock"] == 0
     moves = client.get(f"/api/inventory/movements?product_id={STATE['Tata Salt 1kg']}", headers=auth(STATE["manager"])).json()
-    assert [m["reason"] for m in moves] == ["void", "sale", "opening"]
+    assert [m["reason"] for m in moves] == ["sale", "opening"]
+    assert moves[0]["bill_number"] == 2
 
 
 def test_stock_adjustments(client):
     manager = auth(STATE["manager"])
     pid = STATE["Tata Salt 1kg"]
-    assert client.post("/api/inventory/adjust", headers=manager, json={"product_id": pid, "reason": "received", "quantity": 24, "note": "Invoice 77"}).json()["stock"] == 27
-    assert client.post("/api/inventory/adjust", headers=manager, json={"product_id": pid, "reason": "damaged", "quantity": 2}).json()["stock"] == 25
+    assert client.post("/api/inventory/adjust", headers=manager, json={"product_id": pid, "reason": "received", "quantity": 24, "note": "Invoice 77"}).json()["stock"] == 24
+    assert client.post("/api/inventory/adjust", headers=manager, json={"product_id": pid, "reason": "damaged", "quantity": 2}).json()["stock"] == 22
     assert client.post("/api/inventory/adjust", headers=manager, json={"product_id": pid, "reason": "correction", "quantity": 26}).json()["stock"] == 26
     assert client.post("/api/inventory/adjust", headers=auth(STATE["cashier"]), json={"product_id": pid, "reason": "received", "quantity": 1}).status_code == 403
 
@@ -172,13 +188,13 @@ def test_report_numbers(client):
     assert r.status_code == 200, r.text
     report = r.json()
     k = report["kpis"]
-    assert (k["revenue"], k["tax"], k["cost"], k["bills"], k["voids"], k["void_amount"]) == (15100, 1243, 12600, 1, 1, 7600)
-    assert k["profit"] == 15100 - 1243 - 12600 and k["items_sold"] == 3
-    assert {p["name"]: p["revenue"] for p in report["payments"]} == {"cash": 10000, "upi": 5100}
-    assert report["cashiers"] == [{"name": "Arun", "revenue": 15100, "bills": 1, "profit": None}]
+    assert (k["revenue"], k["tax"], k["cost"], k["bills"], k["voids"], k["void_amount"]) == (22700, 1603, 12600, 2, 0, 0)
+    assert k["profit"] == 22700 - 1603 - 12600 and k["items_sold"] == 6
+    assert {p["name"]: p["revenue"] for p in report["payments"]} == {"cash": 17600, "upi": 5100}
+    assert report["cashiers"] == [{"name": "Arun", "revenue": 15100, "bills": 1, "profit": None}, {"name": "Meena", "revenue": 7600, "bills": 1, "profit": None}]
     assert {c["name"] for c in report["categories"]} == {"Dairy", "Staples"}
-    assert sum(point["revenue"] for point in report["trend"]) == 15100
-    assert report["items_missing_cost"] == []
+    assert sum(point["revenue"] for point in report["trend"]) == 22700
+    assert report["items_missing_cost"] == ["Tata Salt 1kg"]
 
 
 def test_bill_listing_and_customers(client):
@@ -187,6 +203,7 @@ def test_bill_listing_and_customers(client):
     assert len(bills) == 2 and all(b["cost_total"] is None for b in bills)
     assert [b["id"] for b in client.get(f"/api/bills?start={TODAY}&end={TODAY}&q=9876", headers=cashier).json()["bills"]] == [STATE["bill"]]
     assert [b["id"] for b in client.get(f"/api/bills?start={TODAY}&end={TODAY}&q=salt", headers=cashier).json()["bills"]] == [STATE["bill2"]]
+    assert [b["id"] for b in client.get(f"/api/bills?start={TODAY}&end={TODAY}&q=%232", headers=cashier).json()["bills"]] == [STATE["bill2"]]
     customers = client.get("/api/customers", headers=auth(STATE["manager"])).json()
     assert customers[0]["phone"] == "9876543210" and customers[0]["visits"] == 1 and customers[0]["total_spent"] == 15100
     assert client.get("/api/customers", headers=cashier).json() == []
@@ -232,14 +249,14 @@ def test_settings_and_audit(client):
     q = client.post("/api/bills/quote", headers=auth(STATE["cashier"]), json={"items": [{"product_id": STATE["Sugar (loose)"], "quantity": 0.333}], "discount_type": "percent", "discount_value": 10}).json()
     assert q["round_off"] == 0 and q["total"] == 1532 - 153
     actions = {entry["action"] for entry in client.get("/api/audit", headers=owner).json()}
-    assert {"store.setup", "user.created", "bill.void", "stock.adjusted", "settings.updated", "product.import", "bill.discount"} <= actions
+    assert {"store.created", "user.created", "stock.adjusted", "settings.updated", "product.import", "bill.discount"} <= actions
 
 
 def test_deactivated_user_is_signed_out(client):
     owner = auth(STATE["owner"])
     client.patch(f"/api/users/{STATE['cashier_id']}", headers=owner, json={"active": False})
     assert client.get("/api/auth/me", headers=auth(STATE["cashier"])).status_code == 401
-    assert client.post("/api/auth/login", json={"username": "arun", "password": "arun-pass-1"}).status_code == 401
+    assert login(client, "arun", "arun-pass-1").status_code == 401
 
 
 def test_delete_hides_sold_products(client):

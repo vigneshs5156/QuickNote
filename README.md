@@ -2,6 +2,8 @@
 
 Billing software for a supermarket or grocery store. A cashier scans barcodes, types product names or speaks the order. The server prices the bill from the product list, works out GST, takes cash, UPI or card payments and prints an 80 mm receipt. The owner gets a dashboard with sales, profit and GST, plus stock control and staff accounts.
 
+One installation serves many stores. Each shop signs up from the sign-in page, gets a store code, and sees only its own products, bills, customers, staff and reports.
+
 [REQUIREMENTS.md](REQUIREMENTS.md) lists everything a store owner asked for. Phase 1 is built; phases 2 and 3 are planned.
 
 ## What it does
@@ -9,19 +11,62 @@ Billing software for a supermarket or grocery store. A cashier scans barcodes, t
 | Area | Features |
 |---|---|
 | **Billing** (`#/pos`) | Barcode scan, name search, `3*atta` adds three, voice entry. Items sold by the piece or by weight. Bill discount as an amount or %, with a limit for cashiers. Rounding to the rupee. Cash with change, UPI, card or split payment. Customer phone. Hold and resume bills. 80 mm receipt. Keyboard shortcuts: F2 search, F4 pay, F8 hold. |
-| **Bills** | Search and filter, reprint, cancel with a reason (manager), CSV export. |
+| **Bills** | Search and filter, reprint, CSV export. A bill is final once it is paid and cannot be cancelled. |
 | **Dashboard** | Sales, profit, margin, bills and average bill compared with the previous period. Trend chart, peak hours, top products, categories, payment methods, cashiers, GST by rate. CSV export. |
 | **Products** | Barcode, category, unit, MRP, price, cost, GST rate, reorder level. CSV import and export. Products that have been sold are hidden rather than deleted. |
-| **Stock** | Updated automatically on every sale and cancellation. Goods received, damaged and count corrections, each with a note. Full history and a low-stock list. |
+| **Stock** | Updated automatically on every sale. Goods received, damaged and count corrections, each with a note. Full history and a low-stock list. |
 | **Customers** | Built from phone numbers on bills: visits, total spent, last visit. |
-| **Staff** | Owner, manager and cashier roles. Activity log of voids, large discounts, price, stock and user changes. Lockout after repeated wrong passwords. |
+| **Staff** | Owner, manager and cashier roles. Activity log of large discounts, price, stock and user changes. Lockout after repeated wrong passwords. |
+| **Stores** | Any shop can create its own store. Staff sign in with the store code, a username and a password; the device remembers the store code. Bill numbers run 1, 2, 3… within each store. |
+
+### Platform admin (`/#/admin`)
+
+The admin console is for the people who run the service, not for shops. Admins have their own accounts, separate from every store. They can only be created on the server:
+
+```bash
+cd backend
+python manage.py create-admin priya --name "Priya (support)"   # asks for a password, at least 12 characters
+python manage.py reset-admin priya                              # new password; signs them out everywhere
+python manage.py disable-admin priya
+python manage.py list-admins
+# Docker: docker compose exec app python manage.py create-admin priya
+```
+
+Admins sign in at `/#/admin`. Sessions last 12 hours. There an admin can:
+
+- see figures for the whole service (stores, active and suspended, stores billing this week, bills and sales over 30 days) and the list of stores, with search by name, code, phone or owner username;
+- open a store to see its owner, contact details, staff, bills and sales, and its recent activity;
+- **suspend** a store with a reason, for example an unpaid subscription. Everyone in it is signed out and can't sign in again. **Reactivate** it to let them back in. Their data is kept either way;
+- **reset a staff member's password** for a locked-out owner. The temporary password is shown once;
+- keep private **notes** on a store (plan, payment dates, contacts).
+
+Every admin action goes into the admin activity log. Suspensions and password resets also show in the store's own activity log as "QuickNote support", so owners can see what was done to their store. A store's sign-in can't reach the admin API, and an admin's sign-in can't reach a store's API.
+
+### Plans and payments
+
+Each store is on a plan, which sets how many staff accounts and products it can have and whether voice entry is included. Billing, GST, stock and reports work on every plan.
+
+| Plan | Price (incl. GST) | Staff | Products | Voice |
+|---|---|---|---|---|
+| Free | ₹0 | 1 | 100 | no |
+| Basic | ₹299 a month or ₹2,990 a year | 3 | 1,000 | yes |
+| Pro | ₹599 a month or ₹5,990 a year | any | any | yes |
+
+These are the starting plans. Admins change prices and limits, add plans and hide them on the console's **Plans** page.
+
+- **Trial.** A new store gets a 14-day trial of Pro (`TRIAL_PLAN`, `TRIAL_DAYS`). Stores that existed before plans were added got 30 days.
+- **Paying.** The owner opens **Plan** and pays monthly or yearly with Razorpay (UPI, card, net banking). Paying for the current plan adds the period to its end. Switching plans starts the new plan today, and the unused part of the old one becomes extra days at the new plan's price.
+- **When a plan ends,** the store keeps it for 5 more days with a reminder, then moves to Free. Nothing stops working and no data is lost, but the store can't add staff or products beyond Free's limits until it pays. Owners see a reminder from 7 days before a trial or paid plan ends.
+- **Paying by hand.** For cash, bank transfer or UPI to your own account, an admin opens the store in the console and chooses **Record a payment**. **Set plan** puts a store on any plan until a date without a payment, for an offer or to fix a mistake. Both appear in the store's activity log.
+
+To take payments online, create API keys in the Razorpay dashboard and set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Use test keys (`rzp_test_…`) first. Also add a webhook for `payment.captured` and `order.paid` pointing to `https://<your site>/api/payments/razorpay/webhook`, and set its secret as `RAZORPAY_WEBHOOK_SECRET`. The webhook counts a payment even if the owner closes the browser before the app hears back. Without the keys, the Plan page tells owners to contact support.
 
 ### Roles
 
 | | Cashier | Manager | Owner |
 |---|---|---|---|
 | Billing, today's and yesterday's bills | ✓ | ✓ | ✓ |
-| Cancel bills, all bills, dashboard, products, stock, customers | | ✓ | ✓ |
+| All bills, dashboard, products, stock, customers | | ✓ | ✓ |
 | Cost and profit figures | | ✓ | ✓ |
 | Staff accounts, store settings, activity log | | | ✓ |
 
@@ -37,21 +82,29 @@ React 19 + Vite  ──/api──▶  FastAPI  ──SQLAlchemy──▶  SQLite
 - Prices include GST. Tax per line = price × rate ÷ (100 + rate).
 - Each bill line keeps a copy of the product's name, price, cost and GST rate at the time of sale. Later price changes don't alter old bills or reports.
 - Every stock change writes a row to `stock_movements`.
+- **Stores are kept apart in one database.** Every table that belongs to a store has a `store_id`. Once a request has signed in, [`tenancy.py`](backend/tenancy.py) adds `store_id = <that store>` to every query on those tables (including `db.get()`, joins, subqueries and lazy loads) and stamps new rows with the store. Code doesn't filter by store itself. A query on a store's table before the store is known raises an error rather than reading all stores. Sign-in and start-up use `with all_stores(db):` explicitly.
+- Usernames, product and category names, barcodes and customer phones are unique within a store, so two shops can both have a `ravi` or the same barcode.
 - Sign-in uses a bearer token. The server stores only the token's SHA-256 hash, and sessions expire after 7 days. Passwords are hashed with scrypt.
 
 ```
 backend/
   main.py           app, security headers, health check, serves the built frontend
   database.py       engine; DATABASE_URL picks SQLite or PostgreSQL
+  tenancy.py        keeps each store's rows apart (see above)
   tables.py         database tables
+  migrations/       Alembic migrations, applied on start-up
   models.py         API request and response shapes
   routers/          auth.py (sign-in, staff, settings) · catalog.py (products, stock) · sales.py (bills, reports, voice)
-  services/         billing, catalog, reports, security, setup (creates tables, imports old data)
+                    admin.py (platform admin: stores, plans, payments, suspensions, password resets)
+                    subscription.py (a store's plan, Razorpay checkout and webhook)
+  manage.py         server-only tasks: create and manage platform admins
+  services/         billing, catalog, reports, security, setup (runs the migrations)
                     extraction, transcription, matching (voice entry)
   backup.py         database backup script
   tests/            API tests (pytest)
 frontend/src/
   pages/            Pos, Bills, Dashboard, Products, Inventory, Customers, Staff, Settings, SignIn
+  pages/admin/      the platform admin console at #/admin
   components/       Receipt, PaymentDialog, BillDialog, BarChart, AudioRecorder, ui/
   lib/              formatting, data loading, app context
   services/api.js   every API call
@@ -75,11 +128,13 @@ npm install
 npm run dev                     # http://localhost:5173, /api is proxied to :8000
 ```
 
-On first visit the app shows **Set up your store**. Create the owner account there, then fill in the store details (name, address, GSTIN, receipt footer) under Settings. Add staff under Staff.
+On first visit, choose **Create your store** on the sign-in page. Give the store a name and a store code (suggested from the name, e.g. `fresh-mart`), and create the owner account. Then fill in the store details (address, GSTIN, receipt footer) under Settings, and add staff under Staff. Staff sign in with the store code, their username and their password. Settings shows the store code.
 
 Managers and owners can add products from the Products page or straight from the billing screen (the **New product** tile, or **Add it as a new product** when a search or barcode finds nothing). Each product can have a photo, taken with the tablet camera or picked from the gallery. Photos are shrunk to about 640px in the browser and stored in the database, so they are included in backups. Photo URLs are public, because `<img>` tags can't send the sign-in token.
 
-Without `DATABASE_URL` the data lives in `backend/orders.sqlite3`. Menus and orders from the earlier voice-ordering version are imported into products and bills automatically on first start. The old tables are kept as `legacy_menu_items` and `legacy_orders`.
+Without `DATABASE_URL` the data lives in `backend/orders.sqlite3`.
+
+A database from before multi-store support becomes store 1 the first time this version starts. Its store code is made from the store name (`Fresh Mart` → `fresh-mart`, and the log prints it). Bill numbers carry on from the old bill numbers. Back the database up before upgrading. The menus and orders of the much older voice-ordering version are no longer imported. Start such a database with the previous release first.
 
 Voice entry needs an API key. Everything else works without one.
 
@@ -107,7 +162,8 @@ docker run -d -p 8000:8000 -v quicknote-data:/data --env-file backend/.env quick
 Before going live:
 
 - Serve over **HTTPS**, using the platform's TLS or a proxy such as Caddy or nginx in front of port 8000. Passwords and tokens must not travel in plain HTTP.
-- Visit the site straight away and create the owner account. Until then, anyone who opens it can.
+- Anyone who can open the site can create a store. Set `SIGNUP_ENABLED=false` to stop that, for example while you add stores by invitation. Sign-ups are limited to 5 an hour from one address.
+- Create your first platform admin with `python manage.py create-admin` (see [Platform admin](#platform-admin-admin)).
 - Set up backups (below).
 - `GET /api/health` returns `{"status":"ok"}` when the app can reach the database. Point the platform's health check at it.
 
@@ -117,11 +173,26 @@ Before going live:
 |---|---|---|
 | `DATABASE_URL` | SQLite in `backend/` (`/data` in Docker) | `postgresql://user:pass@host:5432/db` for hosting |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origins allowed to call the API from elsewhere |
+| `SIGNUP_ENABLED` | `true` | `false` stops new stores being created from the sign-in page |
+| `TRIAL_PLAN`, `TRIAL_DAYS` | `pro`, `14` | The plan and length of a new store's free trial (`0` days: no trial) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | | Online payment for plans (see Plans and payments) |
 | `FRONTEND_DIST` | `../frontend/dist` | Built frontend to serve; skipped if the folder is missing |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | | Voice entry (tried first) |
 | `GROQ_API_KEY`, `GROQ_AUDIO_MODEL` | | Voice entry fallback (Whisper) |
 
-Tables are created on start-up. There are no migrations yet. Adding a column to an existing database will need Alembic or a manual `ALTER TABLE`.
+### Database changes
+
+The schema is managed with [Alembic](https://alembic.sqlalchemy.org/). The app applies any pending migrations when it starts. A database made before migrations existed is recognised and brought up to date. After changing `tables.py`, write a migration and check it:
+
+```bash
+cd backend
+alembic revision --autogenerate -m "add hsn code to products"   # then read and fix the generated file
+alembic upgrade head
+```
+
+Every table that belongs to a store must mix in `StoreScoped`. A test fails if the migrations and `tables.py` disagree.
+
+Run one app process while it starts up, so two processes don't migrate at once. Extra workers can start once it is running.
 
 ## Backups
 
@@ -146,4 +217,4 @@ cd ../frontend
 npm run lint && npm run build
 ```
 
-The API tests cover sign-in and lockout, roles, product and category rules, GST, discount and rounding, payments and change, stock movements, voids, report totals, CSV import and export, settings and the activity log.
+The API tests cover sign-up, sign-in and lockout, plans (trial, grace, falling back to Free, limits, paying again, switching with carried-over days, Razorpay signatures and the webhook, manual payments), the platform admin console (separate sign-ins, suspending, password resets, notes), keeping stores apart (one store can't read, change or bill another store's rows, even by id), suspended stores, roles, product and category rules, GST, discount and rounding, payments and change, stock movements, report totals, CSV import and export, settings and the activity log.

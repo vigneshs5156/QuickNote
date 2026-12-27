@@ -120,7 +120,7 @@ export default function Dashboard() {
       ['Sales report', rangeLabel(start, end)], [],
       ['Sales (incl. GST)', money(k.revenue)], ['GST collected', money(k.tax)], ['Net sales (excl. GST)', money(k.net_sales)],
       ['Cost of goods', money(k.cost)], ['Gross profit', money(k.profit)], ['Margin %', k.margin], ['Bills', k.bills],
-      ['Average bill', money(Math.round(k.avg_bill))], ['Discounts given', money(k.discounts)], ['Cancelled bills', k.voids], ['Cancelled amount', money(k.void_amount)], [],
+      ['Average bill', money(Math.round(k.avg_bill))], ['Returns (credit notes)', k.returns], ['Refunded', money(k.return_amount)], ['Discounts given', money(k.discounts)], ['Cancelled bills', k.voids], ['Cancelled amount', money(k.void_amount)], [],
       ['GST rate %', 'Taxable value', 'CGST', 'SGST', 'Total GST'],
       ...report.gst.map((row) => [row.rate, money(row.taxable), money(Math.floor(row.tax / 2)), money(row.tax - Math.floor(row.tax / 2)), money(row.tax)]), [],
       ['Payment method', 'Bills', 'Amount'], ...report.payments.map((row) => [paymentLabel[row.name] || row.name, row.bills, money(row.revenue)]), [],
@@ -135,7 +135,7 @@ export default function Dashboard() {
       <div className="admin-title-row">
         <div className="page-heading">
           <h1>Dashboard</h1>
-          <p>Sales, profit and GST for {rangeLabel(start, end)}.</p>
+          <p>Sales, profit and GST for {rangeLabel(start, end)}, after returns.</p>
         </div>
         <div className="admin-actions">
           <p className="updated-at" role="status">{loading ? 'Updating…' : updatedAt ? `Updated ${formatTime(updatedAt)}` : ''}</p>
@@ -167,7 +167,8 @@ export default function Dashboard() {
           )}
 
           <section className="kpi-grid" aria-label="Key figures">
-            <Kpi label="Sales" value={formatMoneyWhole(report.kpis.revenue)} hint={`Incl. ${formatMoneyWhole(report.kpis.tax)} GST`}
+            <Kpi label="Sales" value={formatMoneyWhole(report.kpis.revenue)}
+              hint={`Incl. ${formatMoneyWhole(report.kpis.tax)} GST${report.kpis.returns ? ` · ${formatMoneyWhole(report.kpis.return_amount)} refunded on ${report.kpis.returns} ${report.kpis.returns === 1 ? 'return' : 'returns'}` : ''}`}
               delta={<Delta current={report.kpis.revenue} previous={report.previous.revenue} comparison={comparison} />} />
             <Kpi label="Gross profit" value={formatMoneyWhole(report.kpis.profit)} hint={`Cost of goods ${formatMoneyWhole(report.kpis.cost)}`}
               delta={<Delta current={report.kpis.profit} previous={report.previous.profit} comparison={comparison} />} />

@@ -32,5 +32,12 @@ def client():
     wipe()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    from services import security
+    for limiter in (security.login_failures_by_address, security.voice_requests, security.data_exports):
+        limiter.clear()
+
+
 def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}

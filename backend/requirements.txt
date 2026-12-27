@@ -10,3 +10,4 @@ sqlalchemy>=2.0
 alembic>=1.13
 httpx
 psycopg[binary]>=3.2
+sentry-sdk>=2.0  # used only when SENTRY_DSN is set

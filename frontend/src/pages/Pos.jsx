@@ -3,6 +3,8 @@ import AudioRecorder from '../components/AudioRecorder';
 import BillDialog from '../components/BillDialog';
 import Icon from '../components/Icon';
 import PaymentDialog from '../components/PaymentDialog';
+import ShiftPanel from '../components/ShiftPanel';
+import { CollectDialog } from '../components/Khata';
 import ProductDialog, { ProductThumb } from '../components/ProductDialog';
 import { hasRole, useApp } from '../lib/appContext';
 import { formatMoney, formatQuantity, toPaise } from '../lib/format';
@@ -49,6 +51,10 @@ export default function Pos() {
   const [paying, setPaying] = useState(false);
   const [saleError, setSaleError] = useState('');
   const [completed, setCompleted] = useState(null);
+  const [shiftDialog, setShiftDialog] = useState(false);
+  const [khata, setKhata] = useState(null); // { phone, customer } for a phone that owes on khata
+  const [collecting, setCollecting] = useState(null);
+  const [shiftRefresh, setShiftRefresh] = useState(0);
   const [focusLine, setFocusLine] = useState(null);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [autoPrint, setAutoPrint] = useState(() => localStorage.getItem(AUTOPRINT_KEY) === '1');
@@ -59,6 +65,12 @@ export default function Pos() {
     window.getSelection()?.removeAllRanges(); // a stale caret elsewhere would swallow scanner input
     searchRef.current?.focus();
   }, 0), []);
+
+  // Shift dialogs: keep keystrokes in them while open, and send the scanner back to search when they close.
+  const onShiftDialog = useCallback((open) => {
+    setShiftDialog(open);
+    if (!open) focusSearch();
+  }, [focusSearch]);
 
   const loadFrequent = useCallback(() => {
     api.frequentProducts().then((data) => setFrequent(data.items)).catch(() => {});
@@ -118,6 +130,18 @@ export default function Pos() {
     }).catch(() => {});
     return () => { active = false; };
   }, [customer.phone, customer.name]);
+
+  // Show what a customer owes on khata, so the cashier can collect while they're at the counter.
+  useEffect(() => {
+    if (!/^\+?\d{6,15}$/.test(customer.phone)) return undefined;
+    let active = true;
+    api.customers(customer.phone).then((found) => {
+      const match = found.find((entryItem) => entryItem.phone === customer.phone);
+      if (active) setKhata({ phone: customer.phone, customer: match && match.balance > 0 ? match : null });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [customer.phone, shiftRefresh]);
+  const owing = khata?.phone === customer.phone ? khata.customer : null;
 
   const addProduct = useCallback((product, quantity = 1) => {
     setSaleError('');
@@ -224,7 +248,7 @@ export default function Pos() {
     };
   }
 
-  async function completeSale({ payments, cashTendered }) {
+  async function completeSale({ payments, cashTendered, buyer }) {
     setSaleError('');
     try {
       const bill = await api.createBill({
@@ -235,10 +259,13 @@ export default function Pos() {
         cash_tendered: cashTendered,
         customer_phone: customer.phone || undefined,
         customer_name: customer.name || undefined,
+        buyer_gstin: buyer?.gstin,
+        buyer_name: buyer?.name,
       });
       setPaying(false);
       clearBill();
       setCompleted(bill);
+      setShiftRefresh((count) => count + 1);
       loadFrequent();
       loadCatalog(); // stock levels changed
       if (autoPrint) setTimeout(() => window.print(), 50);
@@ -253,7 +280,7 @@ export default function Pos() {
   // the search box, so a barcode scanner never loses characters (e.g. just after a dialog closes).
   useEffect(() => {
     function onKey(event) {
-      if (paying || completed || newProduct) return;
+      if (paying || completed || newProduct || shiftDialog || collecting) return;
       const target = event.target;
       const inField = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
       if (!inField && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
@@ -428,6 +455,12 @@ export default function Pos() {
               <input inputMode="tel" value={customer.phone} maxLength={15}
                 onChange={(event) => setCustomer({ phone: event.target.value.replace(/[^\d+]/g, ''), name: '' })} />
             </label>
+            {owing && (
+              <p className="khata-note">
+                Owes <strong>{formatMoney(owing.balance)}</strong> on khata
+                <button type="button" className="text-button" onClick={() => setCollecting(owing)}>Collect</button>
+              </p>
+            )}
             {customer.phone && (
               <label className="field"><span>Name</span><input value={customer.name} maxLength={80} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} /></label>
             )}
@@ -460,6 +493,7 @@ export default function Pos() {
             <input type="checkbox" checked={autoPrint} onChange={(event) => { setAutoPrint(event.target.checked); localStorage.setItem(AUTOPRINT_KEY, event.target.checked ? '1' : '0'); }} />
             <span>Print receipt automatically</span>
           </label>
+          <ShiftPanel onDialogChange={onShiftDialog} refreshKey={shiftRefresh} />
         </div>
       </aside>
 
@@ -473,7 +507,9 @@ export default function Pos() {
           setResults([]);
           focusSearch();
         }} />
-      <PaymentDialog open={paying} total={q?.total ?? 0} error={saleError} onClose={() => { setPaying(false); setSaleError(''); focusSearch(); }} onConfirm={completeSale} />
+      <CollectDialog customer={collecting} onClose={() => { setCollecting(null); focusSearch(); }}
+        onCollected={() => { setCollecting(null); setShiftRefresh((count) => count + 1); focusSearch(); }} />
+      <PaymentDialog open={paying} total={q?.total ?? 0} error={saleError} customer={customer} onClose={() => { setPaying(false); setSaleError(''); focusSearch(); }} onConfirm={completeSale} />
       <BillDialog bill={completed} onClose={() => { setCompleted(null); focusSearch(); }}
         primaryAction={<button type="button" className="primary-button" data-autofocus onClick={() => { setCompleted(null); focusSearch(); }}>New bill <kbd>Enter</kbd></button>} />
     </div>

@@ -4,19 +4,23 @@ Billing software for a supermarket or grocery store. A cashier scans barcodes, t
 
 One installation serves many stores. Each shop signs up from the sign-in page, gets a store code, and sees only its own products, bills, customers, staff and reports.
 
-[REQUIREMENTS.md](REQUIREMENTS.md) lists everything a store owner asked for. Phase 1 is built; phases 2 and 3 are planned.
+[REQUIREMENTS.md](REQUIREMENTS.md) lists everything a store owner asked for. Phase 1 is built, and so is much of phase 2 (marked "built").
 
 ## What it does
 
 | Area | Features |
 |---|---|
-| **Billing** (`#/pos`) | Barcode scan, name search, `3*atta` adds three, voice entry. Items sold by the piece or by weight. Bill discount as an amount or %, with a limit for cashiers. Rounding to the rupee. Cash with change, UPI, card or split payment. Customer phone. Hold and resume bills. 80 mm receipt. Keyboard shortcuts: F2 search, F4 pay, F8 hold. |
-| **Bills** | Search and filter, reprint, CSV export. A bill is final once it is paid and cannot be cancelled. |
-| **Dashboard** | Sales, profit, margin, bills and average bill compared with the previous period. Trend chart, peak hours, top products, categories, payment methods, cashiers, GST by rate. CSV export. |
-| **Products** | Barcode, category, unit, MRP, price, cost, GST rate, reorder level. CSV import and export. Products that have been sold are hidden rather than deleted. |
+| **Billing** (`#/pos`) | Barcode scan, name search, `3*atta` adds three, voice entry. Items sold by the piece or by weight. Bill discount as an amount or %, with a limit for cashiers. Rounding to the rupee. Cash with change, UPI, card, khata (credit) or split payment. Customer phone. Buyer GSTIN and name for B2B invoices. Hold and resume bills. 80 mm GST tax invoice with invoice number and HSN. Keyboard shortcuts: F2 search, F4 pay, F8 hold. |
+| **Shifts** | Open a shift with the opening cash; close it by counting notes and coins. Expected cash = opening + cash sales + cash khata collections − cash refunds; the difference is shown and printed. Managers see past shifts on the Bills page. |
+| **Bills** | Search by bill or invoice number, filter, reprint, share on WhatsApp, CSV export. A bill is final once it is paid and cannot be cancelled; managers return items against it instead, which issues a numbered credit note (`PREFIX/CN/26-27/N`) and puts the stock back. |
+| **GST** (`#/gst`) | GSTR-1 summary for a month or quarter: B2B invoices, B2C by rate, credit notes, HSN summary and document series, net of returns. CSV downloads laid out like the GST offline tool. Lists products sold without an HSN code. |
+| **Dashboard** | Sales (net of returns), profit, margin, bills and average bill compared with the previous period. Trend chart, peak hours, top products, categories, payment methods, cashiers, GST by rate. CSV export. |
+| **Products** | Barcode, category, unit, MRP, price, cost, GST rate, HSN code, reorder level. CSV import and export. Products that have been sold are hidden rather than deleted. |
 | **Stock** | Updated automatically on every sale. Goods received, damaged and count corrections, each with a note. Full history and a low-stock list. |
-| **Customers** | Built from phone numbers on bills: visits, total spent, last visit. |
+| **Customers** | Built from phone numbers on bills: visits, total spent, last visit. Khata: credit limit, balance owed, ledger, collect payments at the counter or from the list, WhatsApp reminder. |
 | **Staff** | Owner, manager and cashier roles. Activity log of large discounts, price, stock and user changes. Lockout after repeated wrong passwords. |
+| **Your data** | The owner downloads everything (products, bills, payments, credit notes, customers, khata, shifts, stock, activity) as a ZIP of CSVs from Settings. Terms, privacy and refund pages at `#/legal/…`. |
+| **App** | Installs as an app (PWA). Shows a banner when offline. A getting-started checklist guides new owners. |
 | **Stores** | Any shop can create its own store. Staff sign in with the store code, a username and a password; the device remembers the store code. Bill numbers run 1, 2, 3… within each store. |
 
 ### Platform admin (`/#/admin`)
@@ -179,6 +183,10 @@ Before going live:
 | `FRONTEND_DIST` | `../frontend/dist` | Built frontend to serve; skipped if the folder is missing |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | | Voice entry (tried first) |
 | `GROQ_API_KEY`, `GROQ_AUDIO_MODEL` | | Voice entry fallback (Whisper) |
+| `COMPANY_NAME`, `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `COMPANY_ADDRESS`, `LEGAL_JURISDICTION` | | Shown on the terms, privacy and refund pages and in Settings |
+| `SENTRY_DSN` | | Sends server errors to Sentry (needs `sentry-sdk`, in requirements.txt) |
+| `CSP` | on | `off` drops the Content-Security-Policy header |
+| `BACKUP_KEEP_DAYS` | `14` | Docker `backup` service: days of nightly dumps to keep in `./backups` |
 
 ### Database changes
 
@@ -203,6 +211,8 @@ python backup.py /path/to/backups --keep 30
 
 With SQLite this takes a consistent copy while the shop keeps billing. With PostgreSQL it runs `pg_dump`, so the PostgreSQL client tools must be installed. Hosted databases usually include their own daily backups as well. Run the script daily from cron and copy the folder off the server. Backups contain customer phone numbers, so keep them private.
 
+With Docker Compose, the `backup` service runs `pg_dump` every night into `./backups` and keeps `BACKUP_KEEP_DAYS` days. Copy that folder off the server too.
+
 Restore SQLite by stopping the app and copying the backup over the database file. Restore PostgreSQL with `pg_restore --clean -d "$DATABASE_URL" quicknote-….dump`.
 
 ## Tests
@@ -217,4 +227,6 @@ cd ../frontend
 npm run lint && npm run build
 ```
 
-The API tests cover sign-up, sign-in and lockout, plans (trial, grace, falling back to Free, limits, paying again, switching with carried-over days, Razorpay signatures and the webhook, manual payments), the platform admin console (separate sign-ins, suspending, password resets, notes), keeping stores apart (one store can't read, change or bill another store's rows, even by id), suspended stores, roles, product and category rules, GST, discount and rounding, payments and change, stock movements, report totals, CSV import and export, settings and the activity log.
+GitHub Actions (`.github/workflows/ci.yml`) runs the tests on SQLite and PostgreSQL, the frontend lint and build, and the Docker build on every push and pull request.
+
+The API tests cover sign-up, sign-in and lockout, plans (trial, grace, falling back to Free, limits, paying again, switching with carried-over days, Razorpay signatures and the webhook, manual payments), the platform admin console (separate sign-ins, suspending, password resets, notes), keeping stores apart (one store can't read, change or bill another store's rows, even by id), suspended stores, roles, product and category rules, GST, discount and rounding, payments and change, stock movements, report totals, CSV import and export, settings and the activity log, GST invoice numbers and GSTIN checks, returns and credit notes, the GSTR-1 report, shifts and cash counts, khata limits and collections, the data export and rate limits.

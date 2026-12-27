@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import GettingStarted from './components/GettingStarted';
 import Icon from './components/Icon';
 import { AppContext, hasRole } from './lib/appContext';
 import { roleLabel } from './lib/format';
@@ -7,6 +8,7 @@ import SignIn from './pages/SignIn';
 import Pos from './pages/Pos';
 import Bills from './pages/Bills';
 import Dashboard from './pages/Dashboard';
+import Gst from './pages/Gst';
 import Products from './pages/Products';
 import Inventory from './pages/Inventory';
 import Customers from './pages/Customers';
@@ -21,6 +23,7 @@ const PAGES = [
   { id: 'pos', label: 'Billing', icon: 'receipt', role: 'cashier', Component: Pos },
   { id: 'bills', label: 'Bills', icon: 'history', role: 'cashier', Component: Bills },
   { id: 'dashboard', label: 'Dashboard', icon: 'chart', role: 'manager', Component: Dashboard },
+  { id: 'gst', label: 'GST', icon: 'file', role: 'manager', Component: Gst },
   { id: 'products', label: 'Products', icon: 'tag', role: 'manager', Component: Products },
   { id: 'inventory', label: 'Stock', icon: 'box', role: 'manager', Component: Inventory },
   { id: 'customers', label: 'Customers', icon: 'users', role: 'manager', Component: Customers },
@@ -115,7 +118,9 @@ export default function App() {
           </div>
         </div>
       </header>
+      <OfflineBanner />
       {page.id !== 'plan' && <PlanReminder subscription={subscription} />}
+      {user.role === 'owner' && <GettingStarted storeCode={settings.code} pageId={page.id} />}
       <main className={`workspace ${page.id === 'pos' ? 'pos-workspace' : 'admin-workspace'}`}>
         <Component key={page.id} />
       </main>
@@ -134,6 +139,23 @@ function PlanReminder({ subscription: s }) {
   return (
     <div className={`plan-reminder${s.state === 'grace' ? ' is-due' : ''}`} role="status">
       <Icon name="alert" size={17} /><span>{text}</span><a href="#/plan">See plans</a>
+    </div>
+  );
+}
+
+/** Bills are saved on the server, so the counter needs to know at once when the connection drops. */
+function OfflineBanner() {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
+  if (online) return null;
+  return (
+    <div className="offline-banner" role="alert">
+      <Icon name="alert" size={17} /><span>No internet connection. Bills can't be saved until it's back. Keep the cart: nothing is lost.</span>
     </div>
   );
 }

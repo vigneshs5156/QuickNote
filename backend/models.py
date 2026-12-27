@@ -14,8 +14,12 @@ StoreCode = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=Tru
                                              pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")]
 Role = Literal["owner", "manager", "cashier"]
 Unit = Literal["pcs", "kg", "g", "l", "ml", "pack"]
-PaymentMethod = Literal["cash", "upi", "card"]
+PaymentMethod = Literal["cash", "upi", "card", "credit"]  # credit: on the customer's khata
+CollectMethod = Literal["cash", "upi", "card"]
 Money = Annotated[int, Field(ge=0, le=10_000_000_00)]
+# HSN code for goods (4, 6 or 8 digits) or SAC for services (6 digits).
+HsnCode = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")]
+Gstin = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]$")]
 
 
 # --- Auth & users ---
@@ -30,6 +34,15 @@ class UserOut(BaseModel):
 
 class AuthStatus(BaseModel):
     signup_enabled: bool
+
+
+class ServiceInfo(BaseModel):
+    """Who runs the service: shown on the legal pages and wherever the app says "contact support"."""
+    company_name: str
+    support_email: str
+    support_phone: str
+    address: str
+    jurisdiction: str
 
 
 class SignupRequest(BaseModel):
@@ -79,6 +92,8 @@ class StoreSettingsIn(BaseModel):
     phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] = ""
     gstin: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, max_length=20)] = ""
     receipt_footer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    # Up to 4 letters or digits before the invoice number: "FM" gives FM/25-26/1.
+    invoice_prefix: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z0-9]{0,4}$")] = ""
     round_to_rupee: bool = True
     cashier_max_discount_percent: float = Field(default=5, ge=0, le=100)
 
@@ -108,6 +123,7 @@ class ProductIn(BaseModel):
     price: Money
     cost: Optional[Money] = None
     gst_rate: float = Field(default=0, ge=0, le=40)
+    hsn_code: Optional[HsnCode] = None
     track_stock: bool = True
     reorder_level: Optional[float] = Field(default=None, ge=0)
     active: bool = True
@@ -128,6 +144,7 @@ class ProductOut(BaseModel):
     price: int
     cost: Optional[int]  # None for cashiers, or when not set
     gst_rate: float
+    hsn_code: Optional[str] = None
     track_stock: bool
     stock: float
     reorder_level: Optional[float]
@@ -195,9 +212,13 @@ class BillCreate(BillDraft):
     cash_tendered: Optional[Money] = None
     customer_phone: Optional[Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9]{6,15}$")]] = None
     customer_name: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]] = None
+    # A registered business buying: printed on the tax invoice and reported as B2B in GSTR-1.
+    buyer_gstin: Optional[Gstin] = None
+    buyer_name: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]] = None
 
 
 class BillLineOut(BaseModel):
+    id: Optional[int] = None  # the bill line, once saved; returns name it
     product_id: Optional[int]
     name: str
     unit: str
@@ -209,6 +230,8 @@ class BillLineOut(BaseModel):
     gst_rate: float
     tax_amount: int
     unit_cost: Optional[int] = None
+    hsn_code: Optional[str] = None
+    returned_quantity: float = 0
 
 
 class TaxBreakup(BaseModel):
@@ -234,9 +257,22 @@ class PaymentOut(BaseModel):
     reference: str
 
 
+class CreditNoteSummary(BaseModel):
+    id: int
+    note_no: str
+    created_at: datetime
+    total: int
+    refund_method: PaymentMethod
+
+
 class BillOut(BillQuote):
     id: int
     number: int  # counts up within the store; this is the bill number customers see
+    invoice_no: Optional[str] = None  # the GST invoice number, a series per financial year
+    buyer_gstin: Optional[str] = None
+    buyer_name: Optional[str] = None
+    refunded: int = 0  # paid back on credit notes
+    credit_notes: List[CreditNoteSummary] = []
     created_at: datetime
     cashier_name: str
     customer_phone: Optional[str]
@@ -258,11 +294,109 @@ class BillList(BaseModel):
     truncated: bool
 
 
+# --- Returns (credit notes) ---
+
+class ReturnLineIn(BaseModel):
+    bill_item_id: int
+    quantity: float = Field(gt=0, le=100_000)
+
+
+class CreditNoteCreate(BaseModel):
+    items: List[ReturnLineIn] = Field(min_length=1, max_length=500)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300)]
+    refund_method: PaymentMethod = "cash"
+    restock: bool = True  # put the goods back in stock; untick for damaged goods
+
+
+class CreditNoteLineOut(BaseModel):
+    name: str
+    unit: str
+    hsn_code: Optional[str]
+    gst_rate: float
+    quantity: float
+    amount: int
+    tax_amount: int
+    restocked: bool
+
+
+class CreditNoteOut(BaseModel):
+    id: int
+    note_no: str
+    created_at: datetime
+    bill_id: int
+    bill_number: int
+    invoice_no: Optional[str]
+    bill_date: datetime
+    user_name: str
+    reason: str
+    refund_method: PaymentMethod
+    customer_phone: Optional[str]
+    customer_name: Optional[str]
+    buyer_gstin: Optional[str]
+    buyer_name: Optional[str]
+    items: List[CreditNoteLineOut]
+    subtotal: int
+    round_off: int
+    total: int
+    tax_total: int
+    tax_breakup: List[TaxBreakup]
+
+
+# --- Cash drawer shifts ---
+
+class ShiftOpen(BaseModel):
+    opening_cash: Money = 0
+
+
+class ShiftClose(BaseModel):
+    counted_cash: Money
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+
+
+class ShiftOut(BaseModel):
+    id: int
+    user_name: str
+    opened_at: datetime
+    closed_at: Optional[datetime]
+    closed_by_name: Optional[str]
+    opening_cash: int
+    cash_sales: int  # cash taken on bills, after change given
+    upi_sales: int
+    card_sales: int
+    cash_refunds: int  # cash paid back on credit notes
+    cash_collections: int = 0  # khata payments taken in cash
+    bills: int
+    expected_cash: int  # opening cash + cash sales + cash collections − cash refunds
+    counted_cash: Optional[int]
+    difference: Optional[int]  # counted − expected: below zero is cash missing
+    note: str
+
+
 # --- Customers ---
 
 class CustomerIn(BaseModel):
     phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9]{6,15}$")]
     name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+    credit_limit: Optional[Money] = None  # most they may owe on khata; empty: no credit
+
+
+class CollectPayment(BaseModel):
+    amount: Annotated[int, Field(gt=0, le=10_000_000_00)]
+    method: CollectMethod = "cash"
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+
+
+class LedgerEntry(BaseModel):
+    id: int
+    created_at: datetime
+    kind: Literal["sale", "payment", "refund", "adjustment"]
+    amount: int
+    balance_after: int
+    method: Optional[str]
+    bill_id: Optional[int]
+    bill_number: Optional[int]
+    note: str
+    user_name: str
 
 
 class CustomerOut(BaseModel):
@@ -272,6 +406,8 @@ class CustomerOut(BaseModel):
     visits: int
     total_spent: int
     last_visit: Optional[datetime]
+    balance: int = 0  # owed on khata
+    credit_limit: Optional[int] = None
 
 
 # --- Voice ordering ---
@@ -305,6 +441,8 @@ class Kpis(BaseModel):
     discounts: int
     voids: int
     void_amount: int
+    returns: int = 0  # credit notes in the period
+    return_amount: int = 0  # paid back; sales, GST, cost and profit above are after returns
 
 
 class TrendPoint(BaseModel):
@@ -345,6 +483,81 @@ class Report(BaseModel):
     cashiers: List[Breakdown]
     gst: List[TaxBreakup]
     items_missing_cost: List[str]
+
+
+# --- GST returns (GSTR-1) ---
+
+class GstRateRow(BaseModel):
+    rate: float
+    taxable: int
+    cgst: int
+    sgst: int
+
+
+class B2bInvoice(BaseModel):
+    invoice_no: str
+    date: datetime
+    buyer_gstin: str
+    buyer_name: str
+    place_of_supply: str
+    value: int
+    rates: List[GstRateRow]
+
+
+class HsnRow(BaseModel):
+    supply: Literal["B2B", "B2C"]
+    hsn_code: str  # "" when the products had none
+    description: str
+    uqc: str
+    quantity: float
+    value: int
+    rate: float
+    taxable: int
+    cgst: int
+    sgst: int
+
+
+class CreditNoteRow(BaseModel):
+    note_no: str
+    date: datetime
+    invoice_no: str
+    invoice_date: datetime
+    buyer_gstin: Optional[str]
+    value: int
+    rates: List[GstRateRow]
+
+
+class DocumentSeries(BaseModel):
+    kind: Literal["Invoices for outward supply", "Credit notes"]
+    first: str
+    last: str
+    total: int
+    cancelled: int
+
+
+class GstReport(BaseModel):
+    start: str
+    end: str
+    gstin: str
+    store_name: str
+    b2b: List[B2bInvoice]
+    b2cs: List[GstRateRow]  # B2C supplies by rate, after B2C credit notes
+    credit_notes_b2b: List[CreditNoteRow]
+    credit_notes_b2c: List[CreditNoteRow]
+    hsn: List[HsnRow]
+    documents: List[DocumentSeries]
+    totals: GstRateRow  # everything in the period, after credit notes; rate is 0
+    missing_hsn: List[str]  # products sold without an HSN code
+
+
+class SetupProgress(BaseModel):
+    """What a new store has done so far, for the owner's getting-started checklist."""
+    store_details: bool  # address and phone on the receipt
+    gstin: bool
+    products: int
+    hsn_missing: int  # products on sale without an HSN code
+    staff: int  # active accounts besides the owner(s)
+    bills: int
 
 
 class AuditEntry(BaseModel):

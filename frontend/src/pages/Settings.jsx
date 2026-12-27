@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import Icon from '../components/Icon';
 import { hasRole, useApp } from '../lib/appContext';
 import { actionLabel, describeDetail } from '../lib/activity';
 import { formatDateTime } from '../lib/format';
 import { useApi } from '../lib/useApi';
+import { saveBlob } from '../lib/gst';
 import { api } from '../services/api';
 
 export default function Settings() {
@@ -14,7 +16,11 @@ export default function Settings() {
       <div className="admin-stack">
         {isOwner && <StoreForm />}
         <PasswordForm />
+        {isOwner && <DataExport />}
         {isOwner && <ActivityLog />}
+        <p className="hint legal-links">
+          <a href="#/legal/terms">Terms of service</a> · <a href="#/legal/privacy">Privacy policy</a> · <a href="#/legal/refunds">Cancellation &amp; refunds</a>
+        </p>
       </div>
     </>
   );
@@ -52,6 +58,11 @@ function StoreForm() {
       <label className="field span-2"><span>Address</span><input maxLength={300} value={form.address} onChange={set('address')} /></label>
       <label className="field"><span>GSTIN</span><input maxLength={20} value={form.gstin} onChange={set('gstin')} placeholder="e.g. 33ABCDE1234F1Z5" /></label>
       <label className="field"><span>Receipt footer</span><input maxLength={300} value={form.receipt_footer} onChange={set('receipt_footer')} /></label>
+      <label className="field">
+        <span>Invoice number prefix (optional, up to 4 letters)</span>
+        <input maxLength={4} value={form.invoice_prefix || ''} placeholder="e.g. FM" onChange={(event) => setForm({ ...form, invoice_prefix: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
+        <small className="line-meta">Invoices are numbered {(form.invoice_prefix ? `${form.invoice_prefix}/` : '')}25-26/1, 2, 3… starting again each April, as GST asks. A new prefix applies from the next bill.</small>
+      </label>
       <div className="admin-card-heading span-2"><div><h2>Billing rules</h2></div></div>
       <label className="field"><span>Most discount a cashier can give (%)</span><input inputMode="decimal" value={form.cashier_max_discount_percent} onChange={set('cashier_max_discount_percent')} /></label>
       <label className="switch"><input type="checkbox" checked={form.round_to_rupee} onChange={set('round_to_rupee')} /><span>Round bills to the nearest rupee</span></label>
@@ -87,6 +98,30 @@ function PasswordForm() {
       {message && <p className={`form-message is-${message.tone} span-2`} role="status">{message.text}</p>}
       <div className="dialog-footer is-inline span-2"><button type="submit" className="primary-button">Change password</button></div>
     </form>
+  );
+}
+
+function DataExport() {
+  const [state, setState] = useState({ busy: false, message: null });
+
+  async function download() {
+    setState({ busy: true, message: null });
+    try {
+      saveBlob(await api.exportAll(), 'quicknote-export.zip');
+      setState({ busy: false, message: { tone: 'success', text: 'Downloaded. Keep the file somewhere safe: it has your customers\' phone numbers.' } });
+    } catch (err) {
+      setState({ busy: false, message: { tone: 'error', text: err.message } });
+    }
+  }
+
+  return (
+    <section className="admin-card">
+      <div className="admin-card-heading">
+        <div><h2>Your data</h2><p>Download everything in your store (products, bills, returns, customers, stock history, staff and the activity log) as CSV files in one ZIP. It opens in Excel. Your data is yours: take a copy any time.</p></div>
+        <div className="admin-actions"><button type="button" className="secondary-button" disabled={state.busy} onClick={download}><Icon name="download" size={16} /> {state.busy ? 'Preparing…' : 'Download all data'}</button></div>
+      </div>
+      {state.message && <p className={`form-message is-${state.message.tone}`} role="status">{state.message.text}</p>}
+    </section>
   );
 }
 

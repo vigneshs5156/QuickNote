@@ -114,7 +114,7 @@ export function downloadText(filename, text) {
   URL.revokeObjectURL(url);
 }
 
-export const paymentLabel = { cash: 'Cash', upi: 'UPI', card: 'Card' };
+export const paymentLabel = { cash: 'Cash', upi: 'UPI', card: 'Card', credit: 'Khata' };
 export const roleLabel = { owner: 'Owner', manager: 'Manager', cashier: 'Cashier' };
 
 /** Margin % on the GST-exclusive price, or null when price or cost is missing. */

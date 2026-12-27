@@ -80,6 +80,7 @@ class PlatformAdmin(Base):
     username: Mapped[str] = mapped_column(String(40), unique=True)
     full_name: Mapped[str] = mapped_column(String(80))
     password_hash: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(254), default="")  # for password reset codes; set with manage.py
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
 
@@ -114,6 +115,7 @@ class User(StoreScoped, Base):
     full_name: Mapped[str] = mapped_column(String(80))
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16))  # owner | manager | cashier
+    email: Mapped[str] = mapped_column(String(254), default="")  # owners: where password reset codes go
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
 
@@ -125,6 +127,20 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(TZDateTime())
     user: Mapped[User] = relationship(lazy="joined")
+
+
+class PasswordReset(Base):
+    """A one-time code emailed to reset a forgotten password. Only the newest code for an account counts; it is
+    deleted once used. Not store-scoped: it is looked up before anyone is signed in."""
+    __tablename__ = "password_resets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_kind: Mapped[str] = mapped_column(String(8))  # user | admin
+    account_id: Mapped[int] = mapped_column(Integer)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)  # wrong codes typed
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(TZDateTime())
+    __table_args__ = (Index("ix_password_resets_account", "account_kind", "account_id"),)
 
 
 class StoreSettings(StoreScoped, Base):

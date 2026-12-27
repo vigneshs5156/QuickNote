@@ -2,17 +2,21 @@
 
 import os
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import (
-    AuditEntry, AuthStatus, LoginRequest, LoginResponse, PasswordChange, SetupProgress, SignupRequest, StoreSettingsIn,
-    StoreSettingsOut, UserCreate, UserOut, UserUpdate,
+    AuditEntry, AuthStatus, ForgotPassword, LoginRequest, LoginResponse, PasswordChange, RecoveryEmail, ResetCodeSent,
+    ResetPassword, SetupProgress, SignupRequest, StoreSettingsIn, StoreSettingsOut, UserCreate, UserOut, UserUpdate,
 )
 from services.catalog import get_settings
+from services.mailer import send_email
+from services.password_reset import (
+    SENT, check_code, codes_per_account, codes_per_address, email_body, new_code, resets_per_address,
+)
 from services.subscriptions import check_room_for_user, start_trial
 from services.security import (
     audit, authenticate, check_store_open, clear_login_failures, create_session, current_token, current_user,
@@ -20,13 +24,18 @@ from services.security import (
     require_role, signup_allowed, verify_password,
 )
 from tables import AuditLog, Bill, Product, Store, StoreSettings, User
-from tenancy import store_id_of, use_store
+from tenancy import all_stores, store_id_of, use_store
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
 
 def user_out(user: User) -> UserOut:
-    return UserOut(id=user.id, username=user.username, full_name=user.full_name, role=user.role, active=user.active)
+    return UserOut(id=user.id, username=user.username, full_name=user.full_name, role=user.role, active=user.active,
+                   email=user.email)
+
+
+def _address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
 def signup_enabled() -> bool:
@@ -53,7 +62,7 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
         raise HTTPException(status_code=400, detail="That store code is reserved. Please choose another.")
     if db.scalar(select(Store.id).where(Store.code == payload.store_code)) is not None:
         raise HTTPException(status_code=409, detail=CODE_TAKEN)
-    if not signup_allowed(request.client.host if request.client else "unknown"):
+    if not signup_allowed(_address(request)):
         raise HTTPException(status_code=429, detail="Too many new stores from this network. Try again in an hour.")
     store = Store(code=payload.store_code)
     db.add(store)
@@ -65,7 +74,8 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
     use_store(db, store.id)
     start_trial(db, store)
     db.add(StoreSettings(name=payload.store_name))
-    user = User(username=payload.username, full_name=payload.full_name, role="owner", password_hash=hash_password(payload.password))
+    user = User(username=payload.username, full_name=payload.full_name, role="owner", email=payload.email,
+                password_hash=hash_password(payload.password))
     db.add(user)
     db.flush()
     audit(db, user, "store.created", store=payload.store_name, code=store.code)
@@ -77,7 +87,7 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
 @router.post("/auth/login", response_model=LoginResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     key = f"{payload.store_code}:{payload.username}"
-    address = request.client.host if request.client else "unknown"
+    address = _address(request)
     wait = login_locked_for(key)
     if wait:
         raise HTTPException(status_code=429, detail=f"Too many wrong attempts. Try again in {wait // 60 + 1} min.")
@@ -116,6 +126,58 @@ def change_password(payload: PasswordChange, user: User = Depends(current_user),
         raise HTTPException(status_code=400, detail="Your current password is not correct.")
     user.password_hash = hash_password(payload.new_password)
     audit(db, user, "user.password_changed", user_id=user.id)
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.put("/auth/email", response_model=UserOut)
+def set_recovery_email(payload: RecoveryEmail, user: User = Depends(require_role("owner")), db: Session = Depends(get_db)):
+    """The owner's recovery email, where a code goes if they forget their password."""
+    user = db.merge(user)
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Your password is not correct.")
+    if payload.email != user.email:
+        user.email = payload.email
+        audit(db, user, "user.email_changed", user_id=user.id, email=payload.email or "(removed)")
+        db.commit()
+    return user_out(user)
+
+
+# ── Forgotten password (owners): a code by email ────────────────────────────
+
+def _find_owner(db: Session, store_code: str, username: str) -> User | None:
+    with all_stores(db):
+        user = db.scalar(select(User).join(Store, Store.id == User.store_id)
+                         .where(Store.code == store_code, User.username == username))
+    return user if user is not None and user.active and user.role == "owner" else None
+
+
+@router.post("/auth/forgot", response_model=ResetCodeSent, status_code=202)
+def forgot_password(payload: ForgotPassword, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
+    """Email a reset code to the store owner. The answer is the same whether or not the account exists."""
+    if not codes_per_address.hit(_address(request)):
+        raise HTTPException(status_code=429, detail="Too many reset requests from this network. Try again in an hour.")
+    user = _find_owner(db, payload.store_code, payload.username)
+    if user is not None and user.email and codes_per_account.hit(f"user:{user.id}"):
+        code = new_code(db, "user", user.id)
+        db.commit()
+        background.add_task(send_email, user.email, "Your QuickNote password reset code",
+                            email_body(user.full_name, code, "store"))
+    return ResetCodeSent(detail=SENT)
+
+
+@router.post("/auth/reset", status_code=204)
+def reset_password(payload: ResetPassword, request: Request, db: Session = Depends(get_db)):
+    """Set a new password with the emailed code. Signs the owner out on every device."""
+    if not resets_per_address.hit(_address(request)):
+        raise HTTPException(status_code=429, detail="Too many tries from this network. Try again in an hour.")
+    user = _find_owner(db, payload.store_code, payload.username)
+    check_code(db, "user", user.id if user else None, payload.code)
+    use_store(db, user.store_id)
+    user.password_hash = hash_password(payload.new_password)
+    end_user_sessions(db, user.id)
+    clear_login_failures(f"{payload.store_code}:{payload.username}")
+    audit(db, user, "user.password_reset_by_email", user_id=user.id)
     db.commit()
     return Response(status_code=204)
 
@@ -195,7 +257,7 @@ def save_settings(payload: StoreSettingsIn, owner: User = Depends(require_role("
 
 
 @router.get("/setup-progress", response_model=SetupProgress)
-def setup_progress(_: User = Depends(require_role("owner")), db: Session = Depends(get_db)):
+def setup_progress(user: User = Depends(require_role("owner")), db: Session = Depends(get_db)):
     settings = get_settings(db)
     on_sale = Product.active.is_(True)
     return SetupProgress(
@@ -205,6 +267,7 @@ def setup_progress(_: User = Depends(require_role("owner")), db: Session = Depen
         hsn_missing=db.scalar(select(func.count(Product.id)).where(on_sale, Product.hsn_code.is_(None))),
         staff=db.scalar(select(func.count(User.id)).where(User.active.is_(True), User.role != "owner")),
         bills=db.scalar(select(func.count(Bill.id))),
+        recovery_email=bool(user.email),
     )
 
 

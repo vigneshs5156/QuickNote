@@ -34,8 +34,9 @@ def client():
 
 @pytest.fixture(autouse=True)
 def _fresh_rate_limits():
-    from services import security
-    for limiter in (security.login_failures_by_address, security.voice_requests, security.data_exports):
+    from services import password_reset, security
+    for limiter in (security.login_failures_by_address, security.voice_requests, security.data_exports,
+                    password_reset.codes_per_account, password_reset.codes_per_address, password_reset.resets_per_address):
         limiter.clear()
 
 

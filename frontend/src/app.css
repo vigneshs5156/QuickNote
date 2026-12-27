@@ -522,3 +522,8 @@ a.secondary-button { text-decoration: none; }
 .getting-started li a { color: var(--primary-action); font-weight: 600; }
 .khata-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px; border-radius: var(--radius); background: var(--warning-light); color: var(--warning-text); font-size: 13px; }
 .khata-note .text-button { margin-left: auto; }
+
+/* Forgotten password */
+.signin-forgot { margin-top: -8px; text-align: right; font-size: 13px; }
+.signin-links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.otp-input { font-size: 24px !important; font-variant-numeric: tabular-nums; letter-spacing: .4em; text-align: center; }

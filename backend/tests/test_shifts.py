@@ -69,5 +69,6 @@ def test_cashiers_cannot_close_others_shifts(client):
 
 def test_setup_progress(client):
     progress = client.get("/api/setup-progress", headers=S["owner"]).json()
-    assert progress == {"store_details": False, "gstin": False, "products": 1, "hsn_missing": 1, "staff": 1, "bills": 4}
+    assert progress == {"store_details": False, "gstin": False, "products": 1, "hsn_missing": 1, "staff": 1, "bills": 4,
+                        "recovery_email": False}
     assert client.get("/api/setup-progress", headers=S["cashier"]).status_code == 403

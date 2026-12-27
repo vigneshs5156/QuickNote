@@ -12,10 +12,11 @@ export default function Settings() {
   const isOwner = hasRole(user, 'owner');
   return (
     <>
-      <div className="page-heading"><h1>Settings</h1><p>{isOwner ? 'Store details, billing rules, your password and the activity log.' : 'Change your password.'}</p></div>
+      <div className="page-heading"><h1>Settings</h1><p>{isOwner ? 'Store details, billing rules, your password and recovery email, and the activity log.' : 'Change your password.'}</p></div>
       <div className="admin-stack">
         {isOwner && <StoreForm />}
         <PasswordForm />
+        {isOwner && <RecoveryEmailForm />}
         {isOwner && <DataExport />}
         {isOwner && <ActivityLog />}
         <p className="hint legal-links">
@@ -97,6 +98,43 @@ function PasswordForm() {
       <label className="field"><span>Confirm new password</span><input required type="password" autoComplete="new-password" value={form.confirm} onChange={set('confirm')} /></label>
       {message && <p className={`form-message is-${message.tone} span-2`} role="status">{message.text}</p>}
       <div className="dialog-footer is-inline span-2"><button type="submit" className="primary-button">Change password</button></div>
+    </form>
+  );
+}
+
+function RecoveryEmailForm() {
+  const { user, setUser } = useApp();
+  const [form, setForm] = useState({ email: user.email || '', password: '' });
+  const [message, setMessage] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const set = (field) => (event) => setForm({ ...form, [field]: event.target.value });
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const saved = await api.setRecoveryEmail(form.email.trim(), form.password);
+      setUser(saved);
+      setForm({ email: saved.email, password: '' });
+      setMessage({ tone: 'success', text: saved.email ? `Saved. If you forget your password, a code goes to ${saved.email}.` : 'Recovery email removed.' });
+    } catch (err) {
+      setMessage({ tone: 'error', text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="admin-card form-grid" onSubmit={submit}>
+      <div className="admin-card-heading span-2">
+        <div><h2>Recovery email</h2><p>If you forget your password, choose “Forgot password?” on the sign-in page and we email a 6-digit code here. Without one, only QuickNote support can reset it.</p></div>
+      </div>
+      <label className="field"><span>Email</span><input type="email" maxLength={254} autoComplete="email" value={form.email} onChange={set('email')} placeholder="you@example.com" /></label>
+      <label className="field"><span>Your password, to confirm</span><input required type="password" autoComplete="current-password" value={form.password} onChange={set('password')} /></label>
+      {!user.email && !message && <p className="form-message is-warning span-2" role="status">No recovery email yet.</p>}
+      {message && <p className={`form-message is-${message.tone} span-2`} role="status">{message.text}</p>}
+      <div className="dialog-footer is-inline span-2"><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Saving…' : 'Save email'}</button></div>
     </form>
   );
 }

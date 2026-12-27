@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-/** { user, settings, setSettings, signOut } for the signed-in session. */
+/** { user, setUser, settings, setSettings, subscription, setSubscription, signOut } for the signed-in session. */
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 

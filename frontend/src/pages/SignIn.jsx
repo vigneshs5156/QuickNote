@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ForgotPassword from '../components/ForgotPassword';
 import Icon from '../components/Icon';
 import { api, rememberedStore, session } from '../services/api';
 
@@ -10,13 +11,14 @@ function suggestCode(name) {
 /** Sign in to a store with its store code, or open a new store with its owner account. */
 export default function SignIn({ onSignedIn }) {
   const remembered = rememberedStore.get();
-  const [mode, setMode] = useState('signin'); // signin | signup
+  const [mode, setMode] = useState('signin'); // signin | signup | forgot
   const [signupEnabled, setSignupEnabled] = useState(false);
   const [form, setForm] = useState({
-    store_code: remembered?.code || '', store_name: '', full_name: '', username: '', password: '', confirm: '',
+    store_code: remembered?.code || '', store_name: '', full_name: '', username: '', email: '', password: '', confirm: '',
   });
   const [codeEdited, setCodeEdited] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const signingUp = mode === 'signup';
 
@@ -37,6 +39,7 @@ export default function SignIn({ onSignedIn }) {
   function switchMode(next) {
     setMode(next);
     setError('');
+    setNotice('');
     setCodeEdited(false);
     setForm({ ...form, store_code: next === 'signin' ? remembered?.code || '' : suggestCode(form.store_name), password: '', confirm: '' });
   }
@@ -44,6 +47,7 @@ export default function SignIn({ onSignedIn }) {
   async function submit(event) {
     event.preventDefault();
     setError('');
+    setNotice('');
     if (signingUp && form.password !== form.confirm) {
       setError('The two passwords do not match.');
       return;
@@ -52,7 +56,7 @@ export default function SignIn({ onSignedIn }) {
     const code = form.store_code.trim().toLowerCase();
     try {
       const result = signingUp
-        ? await api.signup({ store_name: form.store_name, store_code: code, full_name: form.full_name, username: form.username, password: form.password })
+        ? await api.signup({ store_name: form.store_name, store_code: code, full_name: form.full_name, username: form.username, email: form.email, password: form.password })
         : await api.login(code, form.username, form.password);
       session.set(result.token);
       rememberedStore.set(code, signingUp ? form.store_name : remembered?.code === code ? remembered.name : '');
@@ -62,6 +66,24 @@ export default function SignIn({ onSignedIn }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (mode === 'forgot') {
+    return (
+      <main className="signin-page">
+        <ForgotPassword icon="receipt" title="Forgot your password?" withStoreCode minLength={8}
+          who="Store owners only: managers and cashiers, ask your owner to reset your password in Staff."
+          initial={{ store_code: form.store_code, username: form.username }}
+          requestCode={({ store_code, username }) => api.forgotPassword(store_code, username)}
+          resetPassword={({ store_code, username }, code, password) => api.resetPassword(store_code, username, code, password)}
+          onDone={({ store_code, username }) => {
+            switchMode('signin');
+            setForm((current) => ({ ...current, store_code, username, password: '', confirm: '' }));
+            setNotice('Password changed. Sign in with your new password.');
+          }}
+          onCancel={() => switchMode('signin')} />
+      </main>
+    );
   }
 
   const heading = signingUp ? 'Create your store' : remembered?.name || 'QuickNote';
@@ -89,10 +111,21 @@ export default function SignIn({ onSignedIn }) {
           <span>Password{signingUp && ' (at least 8 characters)'}</span>
           <input required type="password" minLength={signingUp ? 8 : undefined} autoComplete={signingUp ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} />
         </label>
+        {!signingUp && (
+          <p className="signin-forgot"><button type="button" className="text-button" onClick={() => switchMode('forgot')}>Forgot password?</button></p>
+        )}
         {signingUp && <label className="field"><span>Confirm password</span><input required type="password" autoComplete="new-password" value={form.confirm} onChange={set('confirm')} /></label>}
+        {signingUp && (
+          <label className="field">
+            <span>Recovery email (recommended)</span>
+            <input type="email" maxLength={254} autoComplete="email" value={form.email} onChange={set('email')} placeholder="you@example.com" />
+            <small className="field-hint">If you forget your password, we email a code here. Only you see it.</small>
+          </label>
+        )}
         {signingUp && (
           <p className="field-hint">By creating a store you agree to the <a href="#/legal/terms" target="_blank" rel="noopener">terms of service</a> and <a href="#/legal/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
         )}
+        {notice && <p className="form-message is-success" role="status">{notice}</p>}
         {error && <p className="form-message is-error" role="alert">{error}</p>}
         <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Please wait…' : signingUp ? 'Create store' : 'Sign in'}</button>
         {signingUp ? (

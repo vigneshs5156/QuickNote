@@ -22,6 +22,7 @@ export default [
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      'no-dupe-keys': 'error', // a repeated key in an object (e.g. two api methods) silently replaces the first
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },

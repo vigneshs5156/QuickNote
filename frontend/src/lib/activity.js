@@ -3,6 +3,7 @@
 export const ACTION_LABELS = {
   'store.setup': 'Store set up', 'store.created': 'Store created', 'settings.updated': 'Settings changed',
   'user.created': 'Staff added', 'user.updated': 'Staff changed', 'user.password_changed': 'Password changed',
+  'user.password_reset_by_email': 'Password reset with an emailed code', 'user.email_changed': 'Recovery email changed',
   'bill.void': 'Bill cancelled', 'bill.discount': 'Discount given', 'bill.returned': 'Items returned (credit note)',
   'store.exported': 'All data downloaded',
   'shift.opened': 'Shift opened', 'shift.closed': 'Shift closed',
@@ -15,7 +16,8 @@ export const ACTION_LABELS = {
   'support.password_reset': 'Password reset by support', 'support.plan_set': 'Plan set by support',
   'subscription.paid': 'Plan paid for',
   // Platform admin log
-  'admin.signed_in': 'Signed in', 'store.suspended': 'Suspended store', 'store.reactivated': 'Reactivated store',
+  'admin.signed_in': 'Signed in', 'admin.reset_code_sent': 'Asked for a password reset code',
+  'admin.password_reset': 'Reset own password with an emailed code', 'store.suspended': 'Suspended store', 'store.reactivated': 'Reactivated store',
   'store.notes_changed': 'Changed notes', 'user.password_reset': 'Reset a password',
   'payment.recorded': 'Recorded a payment', 'plan.set': 'Set a store\'s plan', 'plan.created': 'Added a plan', 'plan.updated': 'Changed a plan',
 };

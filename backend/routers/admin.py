@@ -8,23 +8,27 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func, or_, select
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import (
-    AdminAuditEntry, AdminLoginRequest, AdminLoginResponse, AdminOut, AdminPaymentOut, AuditEntry, PlanCreate, PlanIn,
-    PlanOut, PlatformOverview, RecordPayment, SetPlan, StoreDetail, StoreList, StoreNotes, StoreStaff, StoreSummary,
-    SuspendRequest, TemporaryPassword,
+    AdminAuditEntry, AdminForgotPassword, AdminLoginRequest, AdminLoginResponse, AdminOut, AdminPaymentOut,
+    AdminResetPassword, AuditEntry, PlanCreate, PlanIn, PlanOut, PlatformOverview, RecordPayment, ResetCodeSent, SetPlan,
+    StoreDetail, StoreList, StoreNotes, StoreStaff, StoreSummary, SuspendRequest, TemporaryPassword,
 )
 from routers.subscription import payment_out, plan_out
+from services.mailer import send_email
+from services.password_reset import (
+    SENT, check_code, codes_per_account, codes_per_address, email_body, new_code, resets_per_address,
+)
 from services.subscriptions import REMIND_DAYS, apply_payment, end_of_day_in_india, price, standing
 from services.security import (
     admin_audit, authenticate_admin, clear_login_failures, create_admin_session, current_admin, current_token,
     end_admin_session, end_store_sessions, end_user_sessions, hash_password, login_locked_for, record_login_failure,
 )
-from tables import AdminAuditLog, AuditLog, Bill, Plan, PlatformAdmin, Product, Store, StoreSettings, SubscriptionPayment, User
+from tables import AdminAuditLog, AdminSession, AuditLog, Bill, Plan, PlatformAdmin, Product, Store, StoreSettings, SubscriptionPayment, User
 
 router = APIRouter(prefix="/api/admin", tags=["platform admin"])
 
@@ -32,7 +36,7 @@ RECENT = timedelta(days=30)
 
 
 def _admin_out(admin: PlatformAdmin) -> AdminOut:
-    return AdminOut(id=admin.id, username=admin.username, full_name=admin.full_name)
+    return AdminOut(id=admin.id, username=admin.username, full_name=admin.full_name, email=admin.email)
 
 
 def _store_log(db: Session, store_id: int, action: str, **detail) -> None:
@@ -64,6 +68,46 @@ def admin_login(payload: AdminLoginRequest, db: Session = Depends(get_db)):
     admin_audit(db, admin, "admin.signed_in")
     db.commit()
     return AdminLoginResponse(token=token, admin=_admin_out(admin))
+
+
+def _client(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _find_admin(db: Session, username: str) -> PlatformAdmin | None:
+    admin = db.scalar(select(PlatformAdmin).where(PlatformAdmin.username == username))
+    return admin if admin is not None and admin.active else None
+
+
+@router.post("/forgot", response_model=ResetCodeSent, status_code=202)
+def admin_forgot_password(payload: AdminForgotPassword, request: Request, background: BackgroundTasks,
+                          db: Session = Depends(get_db)):
+    """Email a reset code to the admin's recovery email (set with manage.py). Same answer whether or not it exists."""
+    if not codes_per_address.hit(_client(request)):
+        raise HTTPException(status_code=429, detail="Too many reset requests from this network. Try again in an hour.")
+    admin = _find_admin(db, payload.username)
+    if admin is not None and admin.email and codes_per_account.hit(f"admin:{admin.id}"):
+        code = new_code(db, "admin", admin.id)
+        admin_audit(db, admin, "admin.reset_code_sent")
+        db.commit()
+        background.add_task(send_email, admin.email, "Your QuickNote admin password reset code",
+                            email_body(admin.full_name, code, "QuickNote admin"))
+    return ResetCodeSent(detail=SENT)
+
+
+@router.post("/reset", status_code=204)
+def admin_reset_password(payload: AdminResetPassword, request: Request, db: Session = Depends(get_db)):
+    """Set a new admin password with the emailed code. Signs the admin out everywhere."""
+    if not resets_per_address.hit(_client(request)):
+        raise HTTPException(status_code=429, detail="Too many tries from this network. Try again in an hour.")
+    admin = _find_admin(db, payload.username)
+    check_code(db, "admin", admin.id if admin else None, payload.code)
+    admin.password_hash = hash_password(payload.new_password)
+    db.execute(delete(AdminSession).where(AdminSession.admin_id == admin.id))
+    clear_login_failures(f"admin:{payload.username}")
+    admin_audit(db, admin, "admin.password_reset")
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/logout", status_code=204)

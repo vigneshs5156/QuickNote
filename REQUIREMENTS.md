@@ -68,6 +68,7 @@ What a supermarket owner needs from the billing system, in order of priority.
 | 4.6 | Lock out repeated wrong passwords | 1 |
 | 4.7 | Shift open/close with cash drawer count and difference | 2 — built |
 | 4.8 | Rate limits on sign-in, voice entry and data export | 2 — built |
+| 4.9 | Forgotten password: owners and platform admins reset it with a 6-digit code sent to their recovery email | 2 — built |
 
 ## 5. Reports
 

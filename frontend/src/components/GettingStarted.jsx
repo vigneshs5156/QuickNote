@@ -15,6 +15,7 @@ export default function GettingStarted({ storeCode, pageId }) {
   if (hidden || !progress) return null;
 
   const steps = [
+    { done: progress.recovery_email, text: 'Add a recovery email, in case you forget your password', href: '#/settings' },
     { done: progress.store_details, text: 'Add the store address and phone for receipts', href: '#/settings' },
     { done: progress.gstin, text: 'Add your GSTIN, if you are registered for GST', href: '#/settings' },
     { done: progress.products >= 5, text: progress.products ? `Add your products (${progress.products} so far; import a CSV for many)` : 'Add your products, or import them from a CSV', href: '#/products' },

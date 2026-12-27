@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import ForgotPassword from '../../components/ForgotPassword';
 import Icon from '../../components/Icon';
 import { adminApi, adminSession, setAdminUnauthorizedHandler } from '../../services/api';
 import AdminActivity from './AdminActivity';
@@ -83,12 +84,15 @@ export default function AdminApp() {
 function AdminSignIn({ onSignedIn }) {
   const [form, setForm] = useState({ username: '', password: '' });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [forgot, setForgot] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (field) => (event) => setForm({ ...form, [field]: event.target.value });
 
   async function submit(event) {
     event.preventDefault();
     setError('');
+    setNotice('');
     setBusy(true);
     try {
       const result = await adminApi.login(form.username, form.password);
@@ -101,14 +105,35 @@ function AdminSignIn({ onSignedIn }) {
     }
   }
 
+  if (forgot) {
+    return (
+      <main className="signin-page">
+        <ForgotPassword icon="lock" title="Forgot your admin password?" minLength={12}
+          who="Your recovery email is set on the server with manage.py set-admin-email."
+          initial={{ username: form.username }}
+          requestCode={({ username }) => adminApi.forgotPassword(username)}
+          resetPassword={({ username }, code, password) => adminApi.resetOwnPassword(username, code, password)}
+          onDone={({ username }) => {
+            setForm({ username, password: '' });
+            setError('');
+            setNotice('Password changed. Sign in with your new password.');
+            setForgot(false);
+          }}
+          onCancel={() => { setNotice(''); setError(''); setForgot(false); }} />
+      </main>
+    );
+  }
+
   return (
     <main className="signin-page">
       <form className="admin-card signin-card" onSubmit={submit}>
         <span className="brand-mark signin-mark"><Icon name="lock" size={22} /></span>
         <h1>QuickNote admin</h1>
         <p>For the team that runs QuickNote. Shops sign in on the <a href="#/">main page</a>.</p>
-        <label className="field"><span>Username</span><input required autoFocus autoComplete="username" autoCapitalize="none" value={form.username} onChange={set('username')} /></label>
-        <label className="field"><span>Password</span><input required type="password" autoComplete="current-password" value={form.password} onChange={set('password')} /></label>
+        <label className="field"><span>Username</span><input required autoFocus={!form.username} autoComplete="username" autoCapitalize="none" value={form.username} onChange={set('username')} /></label>
+        <label className="field"><span>Password</span><input required autoFocus={Boolean(form.username)} type="password" autoComplete="current-password" value={form.password} onChange={set('password')} /></label>
+        <p className="signin-forgot"><button type="button" className="text-button" onClick={() => { setError(''); setForgot(true); }}>Forgot password?</button></p>
+        {notice && <p className="form-message is-success" role="status">{notice}</p>}
         {error && <p className="form-message is-error" role="alert">{error}</p>}
         <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Please wait…' : 'Sign in'}</button>
       </form>

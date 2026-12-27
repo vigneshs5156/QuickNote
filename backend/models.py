@@ -9,6 +9,11 @@ Text80 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, m
 Text120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Username = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=40, pattern=r"^[A-Za-z0-9._-]+$")]
 Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
+AdminPassword = Annotated[str, StringConstraints(min_length=12, max_length=128)]
+# A recovery email, or "" for none. Checked loosely: the reset code arriving is the real test.
+EmailOrBlank = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254,
+                                                pattern=r"^([^@\s]+@[^@\s]+\.[^@\s]+)?$")]
+ResetCode = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{6}$")]
 # Typed at sign-in, so short and plain: 3–30 lower-case letters, digits and inner hyphens.
 StoreCode = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=30,
                                              pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")]
@@ -30,6 +35,7 @@ class UserOut(BaseModel):
     full_name: str
     role: Role
     active: bool
+    email: str = ""  # recovery email (owners)
 
 
 class AuthStatus(BaseModel):
@@ -52,6 +58,7 @@ class SignupRequest(BaseModel):
     full_name: Text80
     username: Username
     password: Password
+    email: EmailOrBlank = ""  # recovery email, for resetting a forgotten password
 
 
 class LoginRequest(BaseModel):
@@ -68,6 +75,27 @@ class LoginResponse(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str
     new_password: Password
+
+
+class RecoveryEmail(BaseModel):
+    """Set or clear the signed-in account's recovery email. The password is asked again, so a device left signed
+    in can't be used to take the account over."""
+    email: EmailOrBlank
+    password: Annotated[str, StringConstraints(max_length=128)]
+
+
+class ForgotPassword(BaseModel):
+    store_code: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=30)]
+    username: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=40)]
+
+
+class ResetPassword(ForgotPassword):
+    code: ResetCode
+    new_password: Password
+
+
+class ResetCodeSent(BaseModel):
+    detail: str
 
 
 class UserCreate(BaseModel):
@@ -558,6 +586,7 @@ class SetupProgress(BaseModel):
     hsn_missing: int  # products on sale without an HSN code
     staff: int  # active accounts besides the owner(s)
     bills: int
+    recovery_email: bool  # the signed-in owner can reset a forgotten password
 
 
 class AuditEntry(BaseModel):
@@ -681,6 +710,16 @@ class AdminOut(BaseModel):
     id: int
     username: str
     full_name: str
+    email: str = ""
+
+
+class AdminForgotPassword(BaseModel):
+    username: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=40)]
+
+
+class AdminResetPassword(AdminForgotPassword):
+    code: ResetCode
+    new_password: AdminPassword
 
 
 class AdminLoginRequest(BaseModel):

@@ -82,7 +82,7 @@ export default function App() {
     setBoot({ status: 'signed-out' });
   }, []);
 
-  const context = useMemo(() => ({ user, settings, setSettings, subscription, setSubscription, signOut }), [user, settings, subscription, signOut]);
+  const context = useMemo(() => ({ user, setUser, settings, setSettings, subscription, setSubscription, signOut }), [user, settings, subscription, signOut]);
 
   if (boot.status === 'loading') return <p className="boot-message" role="status">Loading…</p>;
   if (boot.status === 'error') {

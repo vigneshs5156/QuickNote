@@ -18,7 +18,7 @@ One installation serves many stores. Each shop signs up from the sign-in page, g
 | **Products** | Barcode, category, unit, MRP, price, cost, GST rate, HSN code, reorder level. CSV import and export. Products that have been sold are hidden rather than deleted. |
 | **Stock** | Updated automatically on every sale. Goods received, damaged and count corrections, each with a note. Full history and a low-stock list. |
 | **Customers** | Built from phone numbers on bills: visits, total spent, last visit. Khata: credit limit, balance owed, ledger, collect payments at the counter or from the list, WhatsApp reminder. |
-| **Staff** | Owner, manager and cashier roles. Activity log of large discounts, price, stock and user changes. Lockout after repeated wrong passwords. |
+| **Staff** | Owner, manager and cashier roles. Activity log of large discounts, price, stock and user changes. Lockout after repeated wrong passwords. Owners who forget their password get a 6-digit code at their recovery email ("Forgot password?" on the sign-in page); managers and cashiers are reset by their owner. |
 | **Your data** | The owner downloads everything (products, bills, payments, credit notes, customers, khata, shifts, stock, activity) as a ZIP of CSVs from Settings. Terms, privacy and refund pages at `#/legal/…`. |
 | **App** | Installs as an app (PWA). Shows a banner when offline. A getting-started checklist guides new owners. |
 | **Stores** | Any shop can create its own store. Staff sign in with the store code, a username and a password; the device remembers the store code. Bill numbers run 1, 2, 3… within each store. |
@@ -32,6 +32,7 @@ cd backend
 python manage.py create-admin priya --name "Priya (support)"   # asks for a password, at least 12 characters
 python manage.py reset-admin priya                              # new password; signs them out everywhere
 python manage.py disable-admin priya
+python manage.py set-admin-email priya priya@example.com     # where "Forgot password?" codes go
 python manage.py list-admins
 # Docker: docker compose exec app python manage.py create-admin priya
 ```
@@ -184,6 +185,7 @@ Before going live:
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | | Voice entry (tried first) |
 | `GROQ_API_KEY`, `GROQ_AUDIO_MODEL` | | Voice entry fallback (Whisper) |
 | `COMPANY_NAME`, `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `COMPANY_ADDRESS`, `LEGAL_JURISDICTION` | | Shown on the terms, privacy and refund pages and in Settings |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | | Email for password reset codes. Without `SMTP_HOST` the code is only written to the server log, so set it on a live server |
 | `SENTRY_DSN` | | Sends server errors to Sentry (needs `sentry-sdk`, in requirements.txt) |
 | `CSP` | on | `off` drops the Content-Security-Policy header |
 | `BACKUP_KEEP_DAYS` | `14` | Docker `backup` service: days of nightly dumps to keep in `./backups` |
@@ -229,4 +231,4 @@ npm run lint && npm run build
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the tests on SQLite and PostgreSQL, the frontend lint and build, and the Docker build on every push and pull request.
 
-The API tests cover sign-up, sign-in and lockout, plans (trial, grace, falling back to Free, limits, paying again, switching with carried-over days, Razorpay signatures and the webhook, manual payments), the platform admin console (separate sign-ins, suspending, password resets, notes), keeping stores apart (one store can't read, change or bill another store's rows, even by id), suspended stores, roles, product and category rules, GST, discount and rounding, payments and change, stock movements, report totals, CSV import and export, settings and the activity log, GST invoice numbers and GSTIN checks, returns and credit notes, the GSTR-1 report, shifts and cash counts, khata limits and collections, the data export and rate limits.
+The API tests cover sign-up, sign-in and lockout, plans (trial, grace, falling back to Free, limits, paying again, switching with carried-over days, Razorpay signatures and the webhook, manual payments), the platform admin console (separate sign-ins, suspending, password resets, notes), keeping stores apart (one store can't read, change or bill another store's rows, even by id), suspended stores, roles, product and category rules, GST, discount and rounding, payments and change, stock movements, report totals, CSV import and export, settings and the activity log, GST invoice numbers and GSTIN checks, returns and credit notes, the GSTR-1 report, shifts and cash counts, khata limits and collections, the data export and rate limits, and password reset codes (one use, expiry, tries, limits, same answer for unknown accounts).

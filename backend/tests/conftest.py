@@ -12,17 +12,24 @@ os.environ["FRONTEND_DIST"] = _tmp  # don't serve the real build in tests
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 
 import main  # noqa: E402
 from database import Base, engine  # noqa: E402
 
 
+def wipe() -> None:
+    Base.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
+
 @pytest.fixture(scope="session")
 def client():
-    Base.metadata.drop_all(engine)
-    with TestClient(main.app) as test_client:
+    wipe()
+    with TestClient(main.app) as test_client:  # start-up runs the migrations
         yield test_client
-    Base.metadata.drop_all(engine)
+    wipe()
 
 
 def auth(token: str) -> dict:

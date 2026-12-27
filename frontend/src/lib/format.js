@@ -123,3 +123,12 @@ export function margin(price, cost, gstRate) {
   const net = price / (1 + gstRate / 100);
   return ((net - cost) / net) * 100;
 }
+
+/** 27 Dec 2026 */
+export const formatDate = (value) => new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+export const planStateLabel = { trial: 'Trial', paid: 'Paid', grace: 'Payment due', free: 'Free' };
+export const periodLabel = { monthly: 'month', yearly: 'year' };
+/** A plan limit: null means no limit. */
+export const formatLimit = (value) => (value == null ? 'Unlimited' : count.format(value));
+export const paymentMethodLabel = { online: 'Online (Razorpay)', cash: 'Cash', bank: 'Bank transfer', upi: 'UPI', cheque: 'Cheque' };

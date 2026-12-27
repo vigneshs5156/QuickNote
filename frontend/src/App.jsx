@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Icon from './components/Icon';
 import { AppContext, hasRole } from './lib/appContext';
 import { roleLabel } from './lib/format';
-import { api, session, setUnauthorizedHandler } from './services/api';
+import { api, rememberedStore, session, setUnauthorizedHandler } from './services/api';
 import SignIn from './pages/SignIn';
 import Pos from './pages/Pos';
 import Bills from './pages/Bills';
@@ -12,6 +12,8 @@ import Inventory from './pages/Inventory';
 import Customers from './pages/Customers';
 import Staff from './pages/Staff';
 import Settings from './pages/Settings';
+import Plan from './pages/Plan';
+import { formatDate } from './lib/format';
 import './admin.css';
 import './app.css';
 
@@ -23,6 +25,7 @@ const PAGES = [
   { id: 'inventory', label: 'Stock', icon: 'box', role: 'manager', Component: Inventory },
   { id: 'customers', label: 'Customers', icon: 'users', role: 'manager', Component: Customers },
   { id: 'staff', label: 'Staff', icon: 'lock', role: 'owner', Component: Staff },
+  { id: 'plan', label: 'Plan', icon: 'card', role: 'owner', Component: Plan },
   { id: 'settings', label: 'Settings', icon: 'settings', role: 'cashier', Component: Settings },
 ];
 
@@ -34,16 +37,18 @@ export default function App() {
   const [boot, setBoot] = useState({ status: 'loading' }); // loading | signed-out | ready | error
   const [user, setUser] = useState(null);
   const [settings, setSettings] = useState(null);
+  const [subscription, setSubscription] = useState(null); // owners only, for the reminder banner
   const [pageId, setPageId] = useState(currentPageId);
 
   const loadSession = useCallback(async () => {
     try {
-      const status = await api.status();
-      if (status.needs_setup || !session.token()) {
-        setBoot({ status: 'signed-out', needsSetup: status.needs_setup, storeName: status.store_name });
+      if (!session.token()) {
+        setBoot({ status: 'signed-out' });
         return;
       }
       const [me, store] = await Promise.all([api.me(), api.settings()]);
+      rememberedStore.set(store.code, store.name);
+      setSubscription(me.role === 'owner' ? await api.subscription().catch(() => null) : null);
       setUser(me);
       setSettings(store);
       setBoot({ status: 'ready' });
@@ -56,10 +61,10 @@ export default function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser(null);
-      setBoot((current) => (current.status === 'signed-out' ? current : { status: 'signed-out', needsSetup: false, storeName: settings?.name }));
+      setBoot((current) => (current.status === 'signed-out' ? current : { status: 'signed-out' }));
     });
     loadSession();
-  }, [loadSession]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loadSession]);
 
   useEffect(() => {
     const onHashChange = () => setPageId(currentPageId());
@@ -71,10 +76,10 @@ export default function App() {
     await api.logout().catch(() => {});
     session.clear();
     setUser(null);
-    setBoot({ status: 'signed-out', needsSetup: false, storeName: settings?.name });
-  }, [settings]);
+    setBoot({ status: 'signed-out' });
+  }, []);
 
-  const context = useMemo(() => ({ user, settings, setSettings, signOut }), [user, settings, signOut]);
+  const context = useMemo(() => ({ user, settings, setSettings, subscription, setSubscription, signOut }), [user, settings, subscription, signOut]);
 
   if (boot.status === 'loading') return <p className="boot-message" role="status">Loading…</p>;
   if (boot.status === 'error') {
@@ -85,7 +90,7 @@ export default function App() {
     );
   }
   if (boot.status === 'signed-out') {
-    return <SignIn needsSetup={boot.needsSetup} storeName={boot.storeName} onSignedIn={() => { setBoot({ status: 'loading' }); loadSession(); }} />;
+    return <SignIn onSignedIn={() => { setBoot({ status: 'loading' }); loadSession(); }} />;
   }
 
   const allowed = PAGES.filter((page) => hasRole(user, page.role));
@@ -110,9 +115,25 @@ export default function App() {
           </div>
         </div>
       </header>
+      {page.id !== 'plan' && <PlanReminder subscription={subscription} />}
       <main className={`workspace ${page.id === 'pos' ? 'pos-workspace' : 'admin-workspace'}`}>
         <Component key={page.id} />
       </main>
     </AppContext.Provider>
+  );
+}
+
+/** Owners see this when a trial is about to end or a payment is due. */
+function PlanReminder({ subscription: s }) {
+  if (!s) return null;
+  let text;
+  if (s.state === 'grace') text = `Your ${s.plan.name} plan has ended. Pay by ${formatDate(s.ends_at)} to keep it; after that the store moves to the Free plan.`;
+  else if (s.state === 'trial' && s.days_left <= 7) text = `Your free trial ends ${s.days_left ? `in ${s.days_left} ${s.days_left === 1 ? 'day' : 'days'}` : 'today'}. Choose a plan to keep everything you use now.`;
+  else if (s.state === 'paid' && s.days_left <= 7) text = `Your ${s.plan.name} plan ends on ${formatDate(s.ends_at)}.`;
+  if (!text) return null;
+  return (
+    <div className={`plan-reminder${s.state === 'grace' ? ' is-due' : ''}`} role="status">
+      <Icon name="alert" size={17} /><span>{text}</span><a href="#/plan">See plans</a>
+    </div>
   );
 }

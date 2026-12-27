@@ -22,7 +22,7 @@ export default function Bills() {
   const [query, setQuery] = useState(linkedSearch);
   const [status, setStatus] = useState('all');
   const [selected, setSelected] = useState(null);
-  const { data, error, loading, setData } = useApi(() => api.bills({ start: range[0], end: range[1], q: query, status }), [range[0], range[1], query, status]);
+  const { data, error, loading } = useApi(() => api.bills({ start: range[0], end: range[1], q: query, status }), [range[0], range[1], query, status]);
   const bills = data?.bills || [];
   const paid = bills.filter((bill) => bill.status === 'paid');
   const totals = paid.reduce((sum, bill) => ({ total: sum.total + bill.total, profit: sum.profit + (bill.profit || 0) }), { total: 0, profit: 0 });
@@ -32,7 +32,7 @@ export default function Bills() {
     if (isManager) header.push('Cost', 'Profit');
     downloadCsv(`bills-${range[0]}-to-${range[1]}.csv`, [header, ...bills.map((bill) => {
       const row = [
-        bill.id, formatDateTime(bill.created_at), bill.cashier_name, bill.customer_phone || '',
+        bill.number, formatDateTime(bill.created_at), bill.cashier_name, bill.customer_phone || '',
         bill.items.map((item) => `${item.quantity} ${item.unit} ${item.name}`).join('; '),
         (bill.subtotal / 100).toFixed(2), (bill.discount / 100).toFixed(2), (bill.tax_total / 100).toFixed(2), (bill.total / 100).toFixed(2),
         bill.payments.map((p) => `${paymentLabel[p.method]} ${(p.amount / 100).toFixed(2)}`).join(' + '), bill.status,
@@ -96,7 +96,7 @@ export default function Bills() {
               <tbody>
                 {bills.map((bill) => (
                   <tr key={bill.id} className={bill.status === 'void' ? 'is-void-row' : ''}>
-                    <td><button type="button" className="link-button" onClick={() => setSelected(bill)}>#{bill.id}</button>{bill.status === 'void' && <span className="badge is-error">Cancelled</span>}</td>
+                    <td><button type="button" className="link-button" onClick={() => setSelected(bill)}>#{bill.number}</button>{bill.status === 'void' && <span className="badge is-error">Cancelled</span>}</td>
                     <td className="nowrap">{formatDateTime(bill.created_at)}</td>
                     <td>{bill.cashier_name}</td>
                     <td>{bill.customer_phone ? [bill.customer_name, bill.customer_phone].filter(Boolean).join(' · ') : '—'}</td>
@@ -111,8 +111,7 @@ export default function Bills() {
           </div>
         ) : <p className="admin-empty">{query ? 'No bills match your search.' : 'No bills in this period.'}</p>}
       </section>
-      <BillDialog bill={selected} onClose={() => setSelected(null)}
-        onChanged={(updated) => { setSelected(updated); setData((current) => ({ ...current, bills: current.bills.map((b) => (b.id === updated.id ? updated : b)) })); }} />
+      <BillDialog bill={selected} onClose={() => setSelected(null)} />
     </>
   );
 }

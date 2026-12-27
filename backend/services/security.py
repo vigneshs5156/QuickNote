@@ -1,4 +1,4 @@
-"""Passwords, login sessions, role checks and the audit log."""
+"""Passwords, login sessions, role checks and the audit log. Signing in also picks the request's store."""
 
 import base64
 import hashlib
@@ -14,9 +14,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from database import get_db
-from tables import AuditLog, User, UserSession
+from tables import AdminAuditLog, AdminSession, AuditLog, PlatformAdmin, Store, User, UserSession
+from tenancy import all_stores, use_all_stores, use_store
 
 SESSION_LIFETIME = timedelta(days=7)
+ADMIN_SESSION_LIFETIME = timedelta(hours=12)
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 
 
@@ -51,7 +53,7 @@ _failures_lock = threading.Lock()
 
 
 def login_locked_for(username: str) -> int:
-    """Seconds until this username may try again (0 when not locked)."""
+    """Seconds until this login (store code and username) may try again (0 when not locked)."""
     with _failures_lock:
         count, last = _failures.get(username, (0, 0.0))
     if count >= _MAX_FAILURES:
@@ -74,14 +76,37 @@ def clear_login_failures(username: str) -> None:
         _failures.pop(username, None)
 
 
-def authenticate(db: Session, username: str, password: str) -> User | None:
-    user = db.scalar(select(User).where(User.username == username))
+_SIGNUPS_PER_HOUR = 5
+_signups: dict[str, list[float]] = {}
+
+
+def signup_allowed(client: str) -> bool:
+    """At most a few new stores an hour from one address, to slow down scripted sign-ups."""
+    now = time.monotonic()
+    with _failures_lock:
+        recent = [t for t in _signups.get(client, []) if now - t < 3600]
+        if len(recent) >= _SIGNUPS_PER_HOUR:
+            _signups[client] = recent
+            return False
+        _signups[client] = recent + [now]
+    return True
+
+
+def authenticate(db: Session, store_code: str, username: str, password: str) -> User | None:
+    with all_stores(db):
+        user = db.scalar(select(User).join(Store, Store.id == User.store_id)
+                         .where(Store.code == store_code, User.username == username))
     if user is None:
         verify_password(password, _DUMMY_HASH)
         return None
     if not verify_password(password, user.password_hash) or not user.active:
         return None
     return user
+
+
+def check_store_open(store: Store | None) -> None:
+    if store is None or store.status != "active":
+        raise HTTPException(status_code=403, detail="This store's account is suspended. Please contact support.")
 
 
 # ── Sessions ────────────────────────────────────────────────────────────────
@@ -106,17 +131,27 @@ def end_user_sessions(db: Session, user_id: int) -> None:
     db.execute(delete(UserSession).where(UserSession.user_id == user_id))
 
 
+def end_store_sessions(db: Session, store_id: int) -> None:
+    """Sign every member of a store out, on every device."""
+    with all_stores(db):
+        db.execute(delete(UserSession).where(UserSession.user_id.in_(select(User.id).where(User.store_id == store_id))))
+
+
 def _bearer(authorization: str) -> str:
     scheme, _, token = authorization.partition(" ")
     return token.strip() if scheme.lower() == "bearer" else ""
 
 
 def current_user(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> User:
+    """The signed-in user. From here on the request's queries only see that user's store."""
     token = _bearer(authorization)
     if token:
-        session = db.get(UserSession, _token_hash(token))
-        if session and session.expires_at > datetime.now(timezone.utc) and session.user.active:
-            return session.user
+        with all_stores(db):
+            session = db.get(UserSession, _token_hash(token))
+            if session and session.expires_at > datetime.now(timezone.utc) and session.user.active:
+                check_store_open(db.get(Store, session.user.store_id))
+                use_store(db, session.user.store_id)
+                return session.user
     raise HTTPException(status_code=401, detail="Please sign in.")
 
 
@@ -140,7 +175,48 @@ def is_manager(user: User) -> bool:
     return ROLE_RANK[user.role] >= ROLE_RANK["manager"]
 
 
-# ── Audit log ───────────────────────────────────────────────────────────────
+# ── Platform admins ─────────────────────────────────────────────────────────
+
+def authenticate_admin(db: Session, username: str, password: str) -> PlatformAdmin | None:
+    admin = db.scalar(select(PlatformAdmin).where(PlatformAdmin.username == username))
+    if admin is None:
+        verify_password(password, _DUMMY_HASH)
+        return None
+    if not verify_password(password, admin.password_hash) or not admin.active:
+        return None
+    return admin
+
+
+def create_admin_session(db: Session, admin: PlatformAdmin) -> str:
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    db.execute(delete(AdminSession).where(AdminSession.expires_at < now))
+    db.add(AdminSession(token_hash=_token_hash(token), admin_id=admin.id, expires_at=now + ADMIN_SESSION_LIFETIME))
+    return token
+
+
+def end_admin_session(db: Session, token: str) -> None:
+    db.execute(delete(AdminSession).where(AdminSession.token_hash == _token_hash(token)))
+
+
+def current_admin(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> PlatformAdmin:
+    """The signed-in platform admin. Their requests see every store. Store sign-ins never get this far:
+    their tokens live in another table."""
+    token = _bearer(authorization)
+    if token:
+        session = db.get(AdminSession, _token_hash(token))
+        if session and session.expires_at > datetime.now(timezone.utc) and session.admin.active:
+            use_all_stores(db)
+            return session.admin
+    raise HTTPException(status_code=401, detail="Please sign in as an admin.")
+
+
+# ── Audit logs ──────────────────────────────────────────────────────────────
 
 def audit(db: Session, user: User | None, action: str, **detail) -> None:
     db.add(AuditLog(user_id=user.id if user else None, action=action, detail=json.dumps(detail, default=str, ensure_ascii=False)))
+
+
+def admin_audit(db: Session, admin: PlatformAdmin | None, action: str, store_id: int | None = None, **detail) -> None:
+    db.add(AdminAuditLog(admin_id=admin.id if admin else None, store_id=store_id, action=action,
+                         detail=json.dumps(detail, default=str, ensure_ascii=False)))

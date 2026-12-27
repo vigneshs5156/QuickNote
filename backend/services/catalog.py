@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import ImportResult, ProductCreate, ProductIn, ProductOut
+from services.subscriptions import check_room_for_product
 from tables import Category, Product, StockMovement, StoreSettings, User
 
 UNITS = {"pcs", "kg", "g", "l", "ml", "pack"}
@@ -19,9 +20,10 @@ def name_key(name: str) -> str:
 
 
 def get_settings(db: Session) -> StoreSettings:
-    settings = db.get(StoreSettings, 1)
+    """The signed-in store's settings (queries are limited to that store)."""
+    settings = db.scalar(select(StoreSettings))
     if settings is None:
-        settings = StoreSettings(id=1)
+        settings = StoreSettings()
         db.add(settings)
         db.flush()
     return settings
@@ -94,6 +96,8 @@ def apply_product(product: Product, data: ProductIn) -> None:
 
 def create_product(db: Session, data: ProductCreate, user: User) -> Product:
     _check_product(db, data, None)
+    if data.active:
+        check_room_for_product(db)
     product = Product(stock=0)
     apply_product(product, data)
     db.add(product)
@@ -105,6 +109,8 @@ def create_product(db: Session, data: ProductCreate, user: User) -> Product:
 
 def update_product(db: Session, product: Product, data: ProductIn) -> dict:
     _check_product(db, data, product.id)
+    if data.active and not product.active:
+        check_room_for_product(db)
     before = {"price": product.price, "cost": product.cost, "mrp": product.mrp, "active": product.active}
     apply_product(product, data)
     after = {"price": product.price, "cost": product.cost, "mrp": product.mrp, "active": product.active}

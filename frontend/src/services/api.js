@@ -3,10 +3,34 @@
 const API_BASE = '/api';
 const TOKEN_KEY = 'quicknote-token';
 
+const STORE_KEY = 'quicknote-store';
+
 export const session = {
   token: () => localStorage.getItem(TOKEN_KEY) || '',
   set: (token) => localStorage.setItem(TOKEN_KEY, token),
   clear: () => localStorage.removeItem(TOKEN_KEY),
+};
+
+const ADMIN_TOKEN_KEY = 'quicknote-admin-token';
+
+/** Platform admins sign in separately; their token is only sent to /api/admin. */
+export const adminSession = {
+  token: () => localStorage.getItem(ADMIN_TOKEN_KEY) || '',
+  set: (token) => localStorage.setItem(ADMIN_TOKEN_KEY, token),
+  clear: () => localStorage.removeItem(ADMIN_TOKEN_KEY),
+};
+
+/** The store this device signs in to, so staff don't retype the store code. Kept after signing out. */
+export const rememberedStore = {
+  get: () => {
+    try {
+      return JSON.parse(localStorage.getItem(STORE_KEY)) || null;
+    } catch {
+      return null;
+    }
+  },
+  set: (code, name) => localStorage.setItem(STORE_KEY, JSON.stringify({ code, name })),
+  forget: () => localStorage.removeItem(STORE_KEY),
 };
 
 /** Raised for any failed request; status is the HTTP status (0 for network errors). */
@@ -18,9 +42,13 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized = () => {};
+let onAdminUnauthorized = () => {};
 /** The app registers a handler that returns to the sign-in screen when a session ends. */
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = handler;
+}
+export function setAdminUnauthorizedHandler(handler) {
+  onAdminUnauthorized = handler;
 }
 
 function errorMessage(body, status) {
@@ -33,9 +61,9 @@ function errorMessage(body, status) {
   return `Request failed (${status})`;
 }
 
-async function request(path, { method = 'GET', body, raw, headers = {} } = {}) {
+async function request(path, { method = 'GET', body, raw, headers = {}, admin = false } = {}) {
   const init = { method, headers: { ...headers } };
-  const token = session.token();
+  const token = (admin ? adminSession : session).token();
   if (token) init.headers.Authorization = `Bearer ${token}`;
   if (raw !== undefined) {
     init.body = raw;
@@ -49,9 +77,14 @@ async function request(path, { method = 'GET', body, raw, headers = {} } = {}) {
   } catch {
     throw new ApiError('Cannot reach the server. Check the connection.', 0);
   }
-  if (res.status === 401 && !path.startsWith('/auth/login')) {
-    session.clear();
-    onUnauthorized();
+  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/admin/login')) {
+    if (admin) {
+      adminSession.clear();
+      onAdminUnauthorized();
+    } else {
+      session.clear();
+      onUnauthorized();
+    }
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
@@ -75,8 +108,8 @@ const tz = () => new Date().getTimezoneOffset();
 export const api = {
   // Auth & staff
   status: () => request('/auth/status'),
-  setup: (data) => request('/auth/setup', { method: 'POST', body: data }),
-  login: (username, password) => request('/auth/login', { method: 'POST', body: { username, password } }),
+  signup: (data) => request('/auth/signup', { method: 'POST', body: data }),
+  login: (store_code, username, password) => request('/auth/login', { method: 'POST', body: { store_code, username, password } }),
   logout: () => request('/auth/logout', { method: 'POST' }),
   me: () => request('/auth/me'),
   changePassword: (current_password, new_password) => request('/auth/password', { method: 'POST', body: { current_password, new_password } }),
@@ -86,6 +119,9 @@ export const api = {
   settings: () => request('/settings'),
   saveSettings: (data) => request('/settings', { method: 'PUT', body: data }),
   audit: (limit = 200) => request(`/audit${query({ limit })}`),
+  subscription: () => request('/subscription'),
+  checkout: (plan_id, billing_period) => request('/subscription/checkout', { method: 'POST', body: { plan_id, billing_period } }),
+  confirmPayment: (response) => request('/subscription/confirm', { method: 'POST', body: response }),
 
   // Catalogue & stock
   categories: () => request('/categories'),
@@ -110,7 +146,6 @@ export const api = {
   createBill: (bill) => request('/bills', { method: 'POST', body: bill }),
   bills: ({ start, end, q, status }) => request(`/bills${query({ start, end, q, status, tz_offset: tz() })}`),
   bill: (id) => request(`/bills/${id}`),
-  voidBill: (id, reason) => request(`/bills/${id}/void`, { method: 'POST', body: { reason } }),
   customers: (q = '') => request(`/customers${query({ q })}`),
   addCustomer: (data) => request('/customers', { method: 'POST', body: data }),
   updateCustomer: (id, data) => request(`/customers/${id}`, { method: 'PATCH', body: data }),
@@ -122,4 +157,26 @@ export const api = {
     form.append('file', audioBlob, `recording.${extensions[audioBlob.type.split(';')[0]] || 'webm'}`);
     return request('/transcribe', { method: 'POST', raw: form });
   },
+};
+
+/** Platform admin: every store on the service. */
+const admin = (path, options = {}) => request(`/admin${path}`, { ...options, admin: true });
+export const adminApi = {
+  login: (username, password) => admin('/login', { method: 'POST', body: { username, password } }),
+  logout: () => admin('/logout', { method: 'POST' }),
+  me: () => admin('/me'),
+  overview: () => admin('/overview'),
+  stores: (params = {}) => admin(`/stores${query(params)}`),
+  store: (id) => admin(`/stores/${id}`),
+  saveNotes: (id, notes) => admin(`/stores/${id}/notes`, { method: 'PUT', body: { notes } }),
+  suspend: (id, reason) => admin(`/stores/${id}/suspend`, { method: 'POST', body: { reason } }),
+  reactivate: (id) => admin(`/stores/${id}/reactivate`, { method: 'POST' }),
+  resetPassword: (storeId, userId) => admin(`/stores/${storeId}/users/${userId}/reset-password`, { method: 'POST' }),
+  audit: (params = {}) => admin(`/audit${query(params)}`),
+  recordPayment: (id, data) => admin(`/stores/${id}/payments`, { method: 'POST', body: data }),
+  setPlan: (id, data) => admin(`/stores/${id}/plan`, { method: 'PUT', body: data }),
+  payments: () => admin('/payments'),
+  plans: () => admin('/plans'),
+  createPlan: (data) => admin('/plans', { method: 'POST', body: data }),
+  updatePlan: (id, data) => admin(`/plans/${id}`, { method: 'PUT', body: data }),
 };

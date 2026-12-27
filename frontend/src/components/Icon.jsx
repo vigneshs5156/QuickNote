@@ -20,6 +20,7 @@
   trash: <><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
   chart: <path d="M4 20V10m6 10V4m6 16v-7m4 7H3" />,
   alert: <><path d="M12 3 2 20h20L12 3Z" /><path d="M12 10v4m0 3v.01" /></>,
+  card: <><rect x="2.5" y="5" width="19" height="14" rx="2" /><path d="M2.5 10h19M6 15h4" /></>,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
   refresh: <path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" />,
   download: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,

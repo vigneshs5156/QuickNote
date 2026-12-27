@@ -259,6 +259,7 @@ def stock_movements(product_id: int | None = None, limit: int = 200, _: User = D
     return [
         StockMovementOut(id=m.id, product_id=m.product_id, product_name=name, unit=unit, change=float(m.change),
                          stock_after=float(m.stock_after), reason=m.reason, note=m.note, bill_id=m.bill_id,
+                         bill_number=m.bill.number if m.bill else None,
                          user_name=m.user.full_name if m.user else "System", created_at=m.created_at)
         for m, name, unit in rows
     ]

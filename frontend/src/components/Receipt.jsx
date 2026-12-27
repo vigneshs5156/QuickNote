@@ -15,7 +15,7 @@ export default function Receipt({ bill, store }) {
       </header>
       {bill.status === 'void' && <p className="receipt-void">CANCELLED — {bill.void_reason}</p>}
       <dl className="receipt-meta">
-        <dt>Bill no</dt><dd>{bill.id}</dd>
+        <dt>Bill no</dt><dd>{bill.number}</dd>
         <dt>Date</dt><dd>{formatDateTime(bill.created_at)}</dd>
         <dt>Cashier</dt><dd>{bill.cashier_name}</dd>
         {bill.customer_phone && <><dt>Customer</dt><dd>{[bill.customer_name, bill.customer_phone].filter(Boolean).join(' · ')}</dd></>}

@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -11,7 +10,8 @@ from sqlalchemy.orm import Session
 from models import BillCreate, BillDraft, BillLineOut, BillOut, BillQuote, PaymentOut, TaxBreakup
 from services.catalog import get_settings, move_stock
 from services.security import audit, is_manager
-from tables import Bill, BillItem, Customer, Payment, Product, User
+from tables import Bill, BillItem, Customer, Payment, Product, Store, User
+from tenancy import store_id_of
 
 WHOLE_UNITS = {"pcs", "pack"}
 
@@ -132,7 +132,7 @@ def create_bill(db: Session, payload: BillCreate, user: User) -> Bill:
     cost_total = 0
     cost_missing = False
     bill = Bill(
-        cashier_id=user.id, customer=customer, subtotal=quote.subtotal, discount=quote.discount,
+        number=_next_bill_number(db), cashier_id=user.id, customer=customer, subtotal=quote.subtotal, discount=quote.discount,
         round_off=quote.round_off, total=quote.total, tax_total=quote.tax_total,
         cash_tendered=payload.cash_tendered if cash else None, change_due=change,
     )
@@ -163,22 +163,14 @@ def create_bill(db: Session, payload: BillCreate, user: User) -> Bill:
     db.commit()
     return bill
 
-
-def void_bill(db: Session, bill: Bill, reason: str, user: User) -> Bill:
-    if bill.status == "void":
-        raise HTTPException(status_code=409, detail="This bill is already cancelled.")
-    bill.status = "void"
-    bill.void_reason = reason
-    bill.voided_by_id = user.id
-    bill.voided_at = datetime.now(timezone.utc)
-    for item in bill.items:
-        product = db.get(Product, item.product_id) if item.product_id else None
-        if product and product.track_stock:
-            move_stock(db, product, item.quantity, "void", user, bill_id=bill.id, note=reason)
-    audit(db, user, "bill.void", bill_id=bill.id, total=bill.total, reason=reason)
-    db.commit()
-    db.refresh(bill)
-    return bill
+def _next_bill_number(db: Session) -> int:
+    """Take the store's next bill number. The increment happens in SQL, and the row stays locked until the bill
+    is saved, so two counters billing at once never get the same number and no number is skipped."""
+    store = db.get(Store, store_id_of(db))
+    store.next_bill_number = Store.next_bill_number + 1
+    db.flush()
+    db.refresh(store, ["next_bill_number"])
+    return store.next_bill_number - 1
 
 
 def bill_out(bill: Bill, show_cost: bool) -> BillOut:
@@ -192,6 +184,7 @@ def bill_out(bill: Bill, show_cost: bool) -> BillOut:
             savings += max(0, _round_half_up(item.mrp * item.quantity) - item.line_total)
     return BillOut(
         id=bill.id,
+        number=bill.number,
         created_at=bill.created_at,
         cashier_name=bill.cashier.full_name if bill.cashier else "—",
         customer_phone=bill.customer.phone if bill.customer else None,

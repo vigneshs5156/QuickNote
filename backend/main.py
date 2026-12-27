@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 from database import DATABASE_URL, SessionLocal  # noqa: E402
-from routers import auth, catalog, sales  # noqa: E402
+from routers import admin, auth, catalog, sales, subscription  # noqa: E402
 from services.setup import init_db  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s")
@@ -64,6 +64,8 @@ def health_check():
 app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(sales.router)
+app.include_router(subscription.router)
+app.include_router(admin.router)
 
 
 # ── Web app ─────────────────────────────────────────────────────────────────

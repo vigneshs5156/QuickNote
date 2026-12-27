@@ -61,7 +61,7 @@ function errorMessage(body, status) {
   return `Request failed (${status})`;
 }
 
-async function request(path, { method = 'GET', body, raw, headers = {}, admin = false } = {}) {
+async function request(path, { method = 'GET', body, raw, headers = {}, admin = false, blob = false } = {}) {
   const init = { method, headers: { ...headers } };
   const token = (admin ? adminSession : session).token();
   if (token) init.headers.Authorization = `Bearer ${token}`;
@@ -91,6 +91,7 @@ async function request(path, { method = 'GET', body, raw, headers = {}, admin = 
     throw new ApiError(errorMessage(data, res.status), res.status);
   }
   if (res.status === 204) return null;
+  if (blob) return { blob: await res.blob(), filename: /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] };
   const type = res.headers.get('content-type') || '';
   return type.includes('application/json') ? res.json() : res.text();
 }
@@ -108,6 +109,8 @@ const tz = () => new Date().getTimezoneOffset();
 export const api = {
   // Auth & staff
   status: () => request('/auth/status'),
+  service: () => request('/service'),
+  exportAll: () => request('/export', { blob: true }),
   signup: (data) => request('/auth/signup', { method: 'POST', body: data }),
   login: (store_code, username, password) => request('/auth/login', { method: 'POST', body: { store_code, username, password } }),
   logout: () => request('/auth/logout', { method: 'POST' }),
@@ -118,6 +121,7 @@ export const api = {
   updateUser: (id, data) => request(`/users/${id}`, { method: 'PATCH', body: data }),
   settings: () => request('/settings'),
   saveSettings: (data) => request('/settings', { method: 'PUT', body: data }),
+  setupProgress: () => request('/setup-progress'),
   audit: (limit = 200) => request(`/audit${query({ limit })}`),
   subscription: () => request('/subscription'),
   checkout: (plan_id, billing_period) => request('/subscription/checkout', { method: 'POST', body: { plan_id, billing_period } }),
@@ -146,7 +150,17 @@ export const api = {
   createBill: (bill) => request('/bills', { method: 'POST', body: bill }),
   bills: ({ start, end, q, status }) => request(`/bills${query({ start, end, q, status, tz_offset: tz() })}`),
   bill: (id) => request(`/bills/${id}`),
-  customers: (q = '') => request(`/customers${query({ q })}`),
+  returnItems: (billId, data) => request(`/bills/${billId}/returns`, { method: 'POST', body: data }),
+  creditNotes: (start, end) => request(`/credit-notes${query({ start, end, tz_offset: tz() })}`),
+  creditNote: (id) => request(`/credit-notes/${id}`),
+  currentShift: () => request('/shifts/current'),
+  openShift: (opening_cash) => request('/shifts/open', { method: 'POST', body: { opening_cash } }),
+  closeShift: (id, counted_cash, note) => request(`/shifts/${id}/close`, { method: 'POST', body: { counted_cash, note } }),
+  shifts: (start, end) => request(`/shifts${query({ start, end, tz_offset: tz() })}`),
+  gstReport: (start, end) => request(`/reports/gst${query({ start, end })}`),
+  customers: (q = '', owing = false) => request(`/customers${query({ q, owing: owing || undefined })}`),
+  collectPayment: (id, data) => request(`/customers/${id}/payments`, { method: 'POST', body: data }),
+  customerLedger: (id) => request(`/customers/${id}/ledger`),
   addCustomer: (data) => request('/customers', { method: 'POST', body: data }),
   updateCustomer: (id, data) => request(`/customers/${id}`, { method: 'PATCH', body: data }),
   report: (start, end) => request(`/reports/summary${query({ start, end, tz_offset: tz() })}`),

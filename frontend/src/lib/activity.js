@@ -3,7 +3,9 @@
 export const ACTION_LABELS = {
   'store.setup': 'Store set up', 'store.created': 'Store created', 'settings.updated': 'Settings changed',
   'user.created': 'Staff added', 'user.updated': 'Staff changed', 'user.password_changed': 'Password changed',
-  'bill.void': 'Bill cancelled', 'bill.discount': 'Discount given',
+  'bill.void': 'Bill cancelled', 'bill.discount': 'Discount given', 'bill.returned': 'Items returned (credit note)',
+  'store.exported': 'All data downloaded',
+  'shift.opened': 'Shift opened', 'shift.closed': 'Shift closed',
   'product.created': 'Product added', 'product.updated': 'Product changed', 'product.hidden': 'Product hidden',
   'product.deleted': 'Product deleted', 'product.import': 'Products imported', 'stock.adjusted': 'Stock adjusted',
   'product.image_changed': 'Photo changed', 'product.image_removed': 'Photo removed', 'product.tracking_started': 'Stock tracking started',
@@ -20,7 +22,7 @@ export const ACTION_LABELS = {
 
 export const actionLabel = (action) => ACTION_LABELS[action] || action;
 
-const MONEY_KEYS = ['total', 'discount', 'subtotal', 'price'];
+const MONEY_KEYS = ['total', 'discount', 'subtotal', 'price', 'refund', 'opening_cash', 'expected', 'counted', 'difference'];
 
 /** {"reason": "Unpaid"} → "reason: Unpaid" */
 export function describeDetail(detail) {

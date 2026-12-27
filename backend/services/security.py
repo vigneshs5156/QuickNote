@@ -92,6 +92,50 @@ def signup_allowed(client: str) -> bool:
     return True
 
 
+class RateLimiter:
+    """At most `limit` events per key in a sliding window of `seconds`. In memory: per app process, which is
+    enough to blunt scripted abuse; put a proxy limit in front for more."""
+
+    def __init__(self, limit: int, seconds: int):
+        self.limit, self.seconds = limit, seconds
+        self._events: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, key: str, now: float) -> list[float]:
+        return [t for t in self._events.get(key, []) if now - t < self.seconds]
+
+    def blocked(self, key: str) -> bool:
+        with self._lock:
+            return len(self._recent(key, time.monotonic())) >= self.limit
+
+    def hit(self, key: str) -> bool:
+        """Count an event; False when the key is over its limit (the event is then not counted)."""
+        now = time.monotonic()
+        with self._lock:
+            recent = self._recent(key, now)
+            if len(recent) >= self.limit:
+                self._events[key] = recent
+                return False
+            recent.append(now)
+            self._events[key] = recent
+            if len(self._events) > 50_000:  # forget idle keys so memory stays bounded
+                for stale in [k for k, v in self._events.items() if not v or now - v[-1] >= self.seconds]:
+                    del self._events[stale]
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._events.clear()
+
+
+# Wrong passwords from one network address, across every store and username (slows down password spraying).
+login_failures_by_address = RateLimiter(limit=30, seconds=15 * 60)
+# Voice entry calls paid speech services: a generous limit per store stops a stuck client running up the bill.
+voice_requests = RateLimiter(limit=40, seconds=60)
+# Full data exports are heavy: a few an hour per store.
+data_exports = RateLimiter(limit=5, seconds=3600)
+
+
 def authenticate(db: Session, store_code: str, username: str, password: str) -> User | None:
     with all_stores(db):
         user = db.scalar(select(User).join(Store, Store.id == User.store_id)

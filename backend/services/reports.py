@@ -1,4 +1,9 @@
-"""Owner/manager reports: sales, GST, profit and breakdowns over local dates."""
+"""Owner/manager reports: sales, GST, profit and breakdowns over local dates.
+
+Returns count on the day the goods came back: the credit note's date, not the bill's. Sales, GST, cost, profit,
+the trend, payment methods and the GST summary are all after returns. Products, categories and cashiers show what
+was sold.
+"""
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -7,7 +12,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from models import Breakdown, Kpis, ProductSales, Report, TaxBreakup, TrendPoint
-from tables import Bill, BillItem, Payment, User
+from tables import Bill, BillItem, CreditNote, CreditNoteItem, Payment, User
 
 PIECE_UNITS = ("pcs", "pack")
 
@@ -41,14 +46,20 @@ def _kpis(db: Session, start_utc: datetime, end_utc: datetime) -> Kpis:
         select(func.count(Bill.id), func.coalesce(func.sum(Bill.total), 0))
         .where(Bill.status == "void", *_in_range(start_utc, end_utc))
     ).one()
-    revenue, tax, cost = int(revenue), int(tax), int(cost)
+    returns, returned, returned_tax, returned_cost = db.execute(
+        select(func.count(CreditNote.id), func.coalesce(func.sum(CreditNote.total), 0),
+               func.coalesce(func.sum(CreditNote.tax_total), 0), func.coalesce(func.sum(CreditNote.cost_total), 0))
+        .where(CreditNote.created_at >= start_utc, CreditNote.created_at < end_utc)
+    ).one()
+    gross = int(revenue)
+    revenue, tax, cost = gross - int(returned), int(tax) - int(returned_tax), int(cost) - int(returned_cost)
     net_sales = revenue - tax
     profit = net_sales - cost
     return Kpis(
         revenue=revenue, net_sales=net_sales, tax=tax, cost=cost, profit=profit,
         margin=round(profit / net_sales * 100, 1) if net_sales else 0.0,
-        bills=bills, items_sold=float(items_sold or 0), avg_bill=round(revenue / bills, 2) if bills else 0.0,
-        discounts=int(discounts), voids=voids, void_amount=int(void_amount),
+        bills=bills, items_sold=float(items_sold or 0), avg_bill=round(gross / bills, 2) if bills else 0.0,
+        discounts=int(discounts), voids=voids, void_amount=int(void_amount), returns=returns, return_amount=int(returned),
     )
 
 
@@ -70,6 +81,14 @@ def build_report(db: Session, start: date, end: date, tz_offset_minutes: int) ->
             point.revenue += total
             point.profit += profit
             point.bills += 1
+    in_period = (CreditNote.created_at >= start_utc, CreditNote.created_at < end_utc)
+    for created_at, total, tax, cost in db.execute(
+        select(CreditNote.created_at, CreditNote.total, CreditNote.tax_total, CreditNote.cost_total).where(*in_period)
+    ):
+        local = created_at + offset
+        for point in (trend[local.strftime("%H") if by_hour else local.date().isoformat()], hourly[local.strftime("%H")]):
+            point.revenue -= total
+            point.profit -= total - tax - cost
 
     net = BillItem.line_total - BillItem.discount_share - BillItem.tax_amount
     line_cost = func.coalesce(BillItem.unit_cost * BillItem.quantity, 0)
@@ -107,6 +126,15 @@ def build_report(db: Session, start: date, end: date, tz_offset_minutes: int) ->
             .join(Bill).where(*paid).group_by(Payment.method).order_by(func.sum(Payment.amount).desc())
         )
     ]
+    refunds = dict(db.execute(
+        select(CreditNote.refund_method, func.sum(CreditNote.total)).where(*in_period).group_by(CreditNote.refund_method)
+    ).all())
+    for method, amount in refunds.items():
+        row = next((p for p in payments if p.name == method), None)
+        if row is None:
+            payments.append(Breakdown(name=method, revenue=-int(amount), bills=0))
+        else:
+            row.revenue -= int(amount)
     cashiers = [
         Breakdown(name=name or "Unknown", revenue=int(revenue), bills=count)
         for name, revenue, count in db.execute(
@@ -121,6 +149,12 @@ def build_report(db: Session, start: date, end: date, tz_offset_minutes: int) ->
     ):
         gst[float(rate)][0] += int(taxable)
         gst[float(rate)][1] += int(tax)
+    for rate, amount, tax in db.execute(
+        select(CreditNoteItem.gst_rate, func.sum(CreditNoteItem.amount), func.sum(CreditNoteItem.tax_amount))
+        .join(CreditNote).where(*in_period).group_by(CreditNoteItem.gst_rate)
+    ):
+        gst[float(rate)][0] -= int(amount) - int(tax)
+        gst[float(rate)][1] -= int(tax)
 
     return Report(
         start=start.isoformat(), end=end.isoformat(), granularity="hour" if by_hour else "day",

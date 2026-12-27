@@ -90,6 +90,9 @@ export default function SignIn({ onSignedIn }) {
           <input required type="password" minLength={signingUp ? 8 : undefined} autoComplete={signingUp ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} />
         </label>
         {signingUp && <label className="field"><span>Confirm password</span><input required type="password" autoComplete="new-password" value={form.confirm} onChange={set('confirm')} /></label>}
+        {signingUp && (
+          <p className="field-hint">By creating a store you agree to the <a href="#/legal/terms" target="_blank" rel="noopener">terms of service</a> and <a href="#/legal/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
+        )}
         {error && <p className="form-message is-error" role="alert">{error}</p>}
         <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Please wait…' : signingUp ? 'Create store' : 'Sign in'}</button>
         {signingUp ? (
@@ -98,6 +101,7 @@ export default function SignIn({ onSignedIn }) {
           <p>New here? <button type="button" className="text-button" onClick={() => switchMode('signup')}>Create your store</button></p>
         )}
       </form>
+      <p className="legal-links"><a href="#/legal/terms">Terms</a> · <a href="#/legal/privacy">Privacy</a> · <a href="#/legal/refunds">Refunds</a></p>
     </main>
   );
 }

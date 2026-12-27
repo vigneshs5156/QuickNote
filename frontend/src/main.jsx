@@ -8,3 +8,9 @@ createRoot(document.getElementById('root')).render(
     <Root />
   </StrictMode>,
 )
+
+// Installable app and a saved copy of the app shell (not of any data). Only in the built app: in development
+// a service worker would serve stale files.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}

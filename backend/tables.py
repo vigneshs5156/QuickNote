@@ -137,6 +137,7 @@ class StoreSettings(StoreScoped, Base):
     gstin: Mapped[str] = mapped_column(String(20), default="")
     receipt_footer: Mapped[str] = mapped_column(Text, default="Thank you for shopping with us!")
     round_to_rupee: Mapped[bool] = mapped_column(Boolean, default=True)
+    invoice_prefix: Mapped[str] = mapped_column(String(4), default="")  # e.g. "FM" → invoices FM/25-26/1, FM/25-26/2…
     cashier_max_discount_percent: Mapped[float] = mapped_column(Rate, default=5)
 
 
@@ -164,6 +165,7 @@ class Product(StoreScoped, Base):
     price: Mapped[int] = mapped_column(Integer)  # selling price incl. GST, paise
     cost: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # purchase cost excl. GST, paise
     gst_rate: Mapped[float] = mapped_column(Rate, default=0)
+    hsn_code: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)  # HSN (goods) or SAC code, 4–8 digits
     track_stock: Mapped[bool] = mapped_column(Boolean, default=True)
     stock: Mapped[float] = mapped_column(Quantity, default=0)
     reorder_level: Mapped[Optional[float]] = mapped_column(Quantity, nullable=True)
@@ -190,6 +192,25 @@ class Customer(StoreScoped, Base):
     phone: Mapped[str] = mapped_column(String(20))
     name: Mapped[str] = mapped_column(String(80), default="")
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
+    # Khata (credit): what the customer owes now, and the most the owner lets them owe. None: no credit.
+    balance: Mapped[int] = mapped_column(Integer, default=0)
+    credit_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class CustomerLedger(StoreScoped, Base):
+    """Every change to what a customer owes: bills on credit, payments collected, refunds to the account."""
+    __tablename__ = "customer_ledger"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # sale | payment | refund | adjustment
+    amount: Mapped[int] = mapped_column(Integer)  # added to what they owe; payments and refunds are negative
+    balance_after: Mapped[int] = mapped_column(Integer)
+    method: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)  # how a payment was made
+    bill_id: Mapped[Optional[int]] = mapped_column(ForeignKey("bills.id", ondelete="SET NULL"), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    user: Mapped[Optional["User"]] = relationship(lazy="joined")
 
 
 class Bill(StoreScoped, Base):
@@ -197,6 +218,11 @@ class Bill(StoreScoped, Base):
     __table_args__ = (UniqueConstraint("store_id", "number", name="uq_bills_store_number"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[int] = mapped_column(Integer)  # 1, 2, 3… within the store; printed on the receipt
+    # GST invoice number: a series per financial year, e.g. "FM/25-26/42". At most 16 characters, as GST rules ask.
+    invoice_no: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    buyer_gstin: Mapped[Optional[str]] = mapped_column(String(15), nullable=True)  # a registered business buying (B2B)
+    buyer_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    refunded: Mapped[int] = mapped_column(Integer, default=0)  # paid back on credit notes so far
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
     cashier_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     customer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
@@ -219,6 +245,7 @@ class Bill(StoreScoped, Base):
     customer: Mapped[Optional[Customer]] = relationship(lazy="joined")
     items: Mapped[list["BillItem"]] = relationship(back_populates="bill", cascade="all, delete-orphan", order_by="BillItem.id", lazy="selectin")
     payments: Mapped[list["Payment"]] = relationship(back_populates="bill", cascade="all, delete-orphan", order_by="Payment.id", lazy="selectin")
+    credit_notes: Mapped[list["CreditNote"]] = relationship(back_populates="bill", order_by="CreditNote.id", lazy="selectin")
 
 
 class BillItem(StoreScoped, Base):
@@ -238,6 +265,8 @@ class BillItem(StoreScoped, Base):
     gst_rate: Mapped[float] = mapped_column(Rate, default=0)
     tax_amount: Mapped[int] = mapped_column(Integer, default=0)
     unit_cost: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    hsn_code: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    returned_quantity: Mapped[float] = mapped_column(Quantity, default=0)  # taken back on credit notes so far
     bill: Mapped[Bill] = relationship(back_populates="items")
 
 
@@ -245,7 +274,7 @@ class Payment(StoreScoped, Base):
     __tablename__ = "payments"
     id: Mapped[int] = mapped_column(primary_key=True)
     bill_id: Mapped[int] = mapped_column(ForeignKey("bills.id", ondelete="CASCADE"), index=True)
-    method: Mapped[str] = mapped_column(String(8))  # cash | upi | card
+    method: Mapped[str] = mapped_column(String(8))  # cash | upi | card | credit (on the customer's khata)
     amount: Mapped[int] = mapped_column(Integer)
     reference: Mapped[str] = mapped_column(String(80), default="")
     bill: Mapped[Bill] = relationship(back_populates="payments")
@@ -257,13 +286,87 @@ class StockMovement(StoreScoped, Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     change: Mapped[float] = mapped_column(Quantity)
     stock_after: Mapped[float] = mapped_column(Quantity)
-    reason: Mapped[str] = mapped_column(String(16))  # opening | sale | void | received | damaged | correction
+    reason: Mapped[str] = mapped_column(String(16))  # opening | sale | void | return | received | damaged | correction
     note: Mapped[str] = mapped_column(Text, default="")
     bill_id: Mapped[Optional[int]] = mapped_column(ForeignKey("bills.id", ondelete="SET NULL"), nullable=True)
     user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
     user: Mapped[Optional[User]] = relationship(lazy="joined")
     bill: Mapped[Optional[Bill]] = relationship(lazy="joined")
+
+
+class DocumentCounter(StoreScoped, Base):
+    """The next number of a document series in one financial year: invoices and credit notes restart each April."""
+    __tablename__ = "document_counters"
+    __table_args__ = (UniqueConstraint("store_id", "kind", "fiscal_year", name="uq_document_counters"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))  # invoice | credit_note
+    fiscal_year: Mapped[str] = mapped_column(String(5))  # "25-26"
+    next_number: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class CreditNote(StoreScoped, Base):
+    """Goods taken back against a paid bill, and the money paid back. The bill itself never changes."""
+    __tablename__ = "credit_notes"
+    __table_args__ = (UniqueConstraint("store_id", "note_no", name="uq_credit_notes_store_no"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    note_no: Mapped[str] = mapped_column(String(16))  # "CN/25-26/3"
+    bill_id: Mapped[int] = mapped_column(ForeignKey("bills.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    refund_method: Mapped[str] = mapped_column(String(8))  # cash | upi | card
+    subtotal: Mapped[int] = mapped_column(Integer)  # sum of the lines
+    round_off: Mapped[int] = mapped_column(Integer, default=0)  # the bill's round-off, given back on the last return
+    total: Mapped[int] = mapped_column(Integer)  # paid back
+    tax_total: Mapped[int] = mapped_column(Integer, default=0)
+    cost_total: Mapped[int] = mapped_column(Integer, default=0)
+    bill: Mapped[Bill] = relationship(back_populates="credit_notes")
+    user: Mapped[Optional[User]] = relationship(lazy="joined")
+    items: Mapped[list["CreditNoteItem"]] = relationship(back_populates="credit_note", cascade="all, delete-orphan", order_by="CreditNoteItem.id", lazy="selectin")
+
+
+class CreditNoteItem(StoreScoped, Base):
+    __tablename__ = "credit_note_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    credit_note_id: Mapped[int] = mapped_column(ForeignKey("credit_notes.id", ondelete="CASCADE"), index=True)
+    bill_item_id: Mapped[int] = mapped_column(ForeignKey("bill_items.id"), index=True)
+    product_id: Mapped[Optional[int]] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    # Copied from the bill line, like the bill line copies the product.
+    name: Mapped[str] = mapped_column(String(120))
+    category_name: Mapped[str] = mapped_column(String(60), default="")
+    unit: Mapped[str] = mapped_column(String(8), default="pcs")
+    hsn_code: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    gst_rate: Mapped[float] = mapped_column(Rate, default=0)
+    quantity: Mapped[float] = mapped_column(Quantity)
+    amount: Mapped[int] = mapped_column(Integer)  # paid back for this line, incl. GST
+    tax_amount: Mapped[int] = mapped_column(Integer, default=0)
+    unit_cost: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    restocked: Mapped[bool] = mapped_column(Boolean, default=True)  # False: damaged, not put back on the shelf
+    credit_note: Mapped[CreditNote] = relationship(back_populates="items")
+
+
+class Shift(StoreScoped, Base):
+    """A cashier's turn at the drawer: the cash it started with, and at the end what was counted against what the
+    bills say should be there."""
+    __tablename__ = "shifts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    opened_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
+    opening_cash: Mapped[int] = mapped_column(Integer, default=0)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(TZDateTime(), nullable=True)
+    closed_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    expected_cash: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # set at close
+    counted_cash: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cash_sales: Mapped[int] = mapped_column(Integer, default=0)  # the figures at close, kept as they were
+    upi_sales: Mapped[int] = mapped_column(Integer, default=0)
+    card_sales: Mapped[int] = mapped_column(Integer, default=0)
+    cash_refunds: Mapped[int] = mapped_column(Integer, default=0)
+    cash_collections: Mapped[int] = mapped_column(Integer, default=0)  # khata payments taken in cash
+    bills: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    user: Mapped[User] = relationship(foreign_keys=[user_id], lazy="joined")
+    closed_by: Mapped[Optional[User]] = relationship(foreign_keys=[closed_by_id], lazy="joined")
 
 
 class SubscriptionPayment(StoreScoped, Base):

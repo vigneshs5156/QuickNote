@@ -36,6 +36,7 @@ def product_out(product: Product, show_cost: bool) -> ProductOut:
         id=product.id, name=product.name, barcode=product.barcode, category_id=product.category_id,
         category_name=product.category.name if product.category else "", unit=product.unit, mrp=product.mrp,
         price=product.price, cost=product.cost if show_cost else None, gst_rate=float(product.gst_rate),
+        hsn_code=product.hsn_code,
         track_stock=product.track_stock, stock=stock, reorder_level=reorder,
         low_stock=product.track_stock and (stock <= 0 or (reorder is not None and stock <= reorder)),
         active=product.active,
@@ -89,6 +90,7 @@ def apply_product(product: Product, data: ProductIn) -> None:
     product.price = data.price
     product.cost = data.cost
     product.gst_rate = data.gst_rate
+    product.hsn_code = data.hsn_code or None
     product.track_stock = data.track_stock
     product.reorder_level = data.reorder_level
     product.active = data.active
@@ -119,7 +121,7 @@ def update_product(db: Session, product: Product, data: ProductIn) -> dict:
 
 # ── CSV import / export ─────────────────────────────────────────────────────
 
-CSV_COLUMNS = ["name", "barcode", "category", "unit", "mrp", "price", "cost", "gst_rate", "stock", "reorder_level", "track_stock", "active"]
+CSV_COLUMNS = ["name", "barcode", "category", "unit", "mrp", "price", "cost", "gst_rate", "hsn_code", "stock", "reorder_level", "track_stock", "active"]
 
 
 def _rupees(paise: int | None) -> str:
@@ -146,6 +148,7 @@ def export_products_csv(db: Session) -> str:
         writer.writerow([
             product.name, product.barcode or "", product.category.name if product.category else "", product.unit,
             _rupees(product.mrp), _rupees(product.price), _rupees(product.cost), f"{float(product.gst_rate):g}",
+            product.hsn_code or "",
             f"{float(product.stock):g}", "" if product.reorder_level is None else f"{float(product.reorder_level):g}",
             "yes" if product.track_stock else "no", "yes" if product.active else "no",
         ])
@@ -175,10 +178,14 @@ def import_products_csv(db: Session, text: str, user: User) -> ImportResult:
                     product = db.scalar(select(Product).where(Product.barcode == row["barcode"]))
                 if product is None:
                     product = db.scalar(select(Product).where(Product.name_key == name_key(row.get("name", ""))))
+                # An older CSV without the column keeps the codes already set.
+                has_hsn = "hsn_code" in row or "hsn" in row
+                hsn = (row.get("hsn_code") or row.get("hsn") or "").replace(" ", "") or None
                 data = ProductIn(
                     name=row.get("name", ""), barcode=row.get("barcode") or None, category_id=category.id if category else None,
                     unit=unit, mrp=_paise(row.get("mrp", ""), "mrp"), price=_paise(row.get("price", ""), "price", required=True),
                     cost=_paise(row.get("cost", ""), "cost"), gst_rate=float(row.get("gst_rate") or 0),
+                    hsn_code=hsn if (has_hsn or product is None) else product.hsn_code,
                     track_stock=flag("track_stock", "yes"),
                     reorder_level=float(row["reorder_level"]) if row.get("reorder_level") else None,
                     active=flag("active", "yes"),

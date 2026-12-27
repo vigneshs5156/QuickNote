@@ -238,7 +238,7 @@ def test_csv_import_export(client):
     salt = client.get("/api/products/barcode/8904043901015", headers=manager).json()
     assert salt["price"] == 2750 and salt["stock"] == 30
     exported = client.get("/api/products/export.csv", headers=manager).text
-    assert "Aashirvaad Atta 5kg,8901725181222,Staples,pcs,285.00,270.00,240.00,5,10,4,yes,yes" in exported
+    assert "Aashirvaad Atta 5kg,8901725181222,Staples,pcs,285.00,270.00,240.00,5,,10,4,yes,yes" in exported
 
 
 def test_settings_and_audit(client):

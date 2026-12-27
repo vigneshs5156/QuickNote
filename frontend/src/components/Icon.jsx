@@ -26,6 +26,8 @@
   download: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
   camera: <><path d="M3 8h4l2-3h6l2 3h4v12H3V8Z" /><circle cx="12" cy="13.5" r="3.5" /></>,
   image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="9.5" r="1.5" /><path d="m21 16-5-5-9 9" /></>,
+  send: <path d="M21 3 3 10.5l7 2.5 2.5 7L21 3Zm-11 10 5-5" />,
+  file: <><path d="M6 2h8l4 4v16H6V2Z" /><path d="M14 2v4h4M9 12h6m-6 4h6" /></>,
   print: <><path d="M7 9V3h10v6M7 17H4v-7h16v7h-3" /><path d="M7 14h10v7H7z" /></>,
 };
 

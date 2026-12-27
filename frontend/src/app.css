@@ -428,6 +428,7 @@ kbd {
 .receipt th { border-bottom: 1px dashed #000; font-weight: 700; text-align: right; }
 .receipt td { padding-top: 2px; text-align: right; vertical-align: top; }
 .receipt th:first-child, .receipt td:first-child { text-align: left; }
+.receipt th + th, .receipt td + td { padding-left: 6px; white-space: nowrap; } /* "2" and "650.00" never run together */
 .receipt-items small { display: block; font-size: 10px; }
 .receipt-totals { padding-top: 4px; border-top: 1px dashed #000; }
 .receipt-totals .receipt-grand { padding-block: 3px; border-block: 1px solid #000; font-size: 15px; font-weight: 700; }
@@ -467,3 +468,57 @@ kbd {
   .cart-table .cart-item { grid-column: 1 / -1; }
   .cart-table .cart-rate { display: none; }
 }
+
+/* GST invoices, returns and credit notes */
+.receipt-hsn { display: block; font-size: 10px; }
+.receipt-returns { margin-top: 6px; font-size: 11px; text-align: center; }
+.bill-returns { margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius); background: var(--warning-light); color: var(--warning-text); font-size: 13px; }
+.bill-returns ul { margin: 6px 0 0; padding-left: 18px; }
+.bill-returns .link-button { font-weight: 700; }
+.return-qty { display: flex; align-items: center; gap: 8px; }
+.return-qty input { width: 84px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--control-border); border-radius: var(--radius); font: inherit; text-align: right; }
+.buyer-fields { margin-top: 4px; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
+.buyer-fields summary { cursor: pointer; color: var(--text-muted); font-size: 13px; font-weight: 600; min-height: 28px; display: flex; align-items: center; }
+.buyer-fields[open] summary { margin-bottom: 8px; }
+.buyer-fields .form-grid { gap: 10px; }
+.inline-field input { min-height: 40px; padding: 6px 10px; border: 1px solid var(--control-border); border-radius: var(--radius); font: inherit; background: var(--surface); }
+a.secondary-button { text-decoration: none; }
+
+/* Offline notice */
+.offline-banner { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 16px; background: var(--error-light); color: var(--error-text); font-size: 14px; font-weight: 600; }
+
+/* Legal pages */
+.legal-links { color: var(--text-muted); font-size: 13px; text-align: center; }
+.legal-links a { color: inherit; }
+.legal-page { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; }
+.legal-nav { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 24px; font-size: 14px; }
+.legal-nav a { color: var(--text-muted); }
+.legal-nav a[aria-current="page"] { color: var(--text-primary); font-weight: 700; text-decoration: none; }
+.legal-body { padding: 28px; border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--shadow); line-height: 1.6; }
+.legal-body h1 { font-size: 28px; letter-spacing: -.02em; }
+.legal-body h2 { margin-top: 24px; font-size: 18px; }
+.legal-body p, .legal-body ul { margin-top: 10px; }
+.legal-body ul { padding-left: 20px; }
+.legal-updated { color: var(--text-muted); font-size: 13px; }
+@media print { .legal-nav { display: none; } .legal-body { box-shadow: none; } }
+
+/* Cash drawer shifts */
+.shift-panel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 8px 10px; border-radius: var(--radius); background: var(--background); color: var(--text-muted); font-size: 13px; }
+.shift-panel strong { color: var(--text-primary); }
+.shift-figures { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 14px; }
+.shift-figures dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.field-label { margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.denominations { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.denomination { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.denomination span { min-width: 64px; text-align: right; }
+.denomination input { width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--control-border); border-radius: var(--radius); font: inherit; text-align: right; }
+
+/* Getting started checklist */
+.getting-started { width: min(1408px, calc(100% - 32px)); margin: 12px auto 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--shadow); }
+.getting-started-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.getting-started ol { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.getting-started li { display: flex; align-items: center; gap: 6px; }
+.getting-started li.is-done { color: var(--success-text); text-decoration: line-through; }
+.getting-started li a { color: var(--primary-action); font-weight: 600; }
+.khata-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px; border-radius: var(--radius); background: var(--warning-light); color: var(--warning-text); font-size: 13px; }
+.khata-note .text-button { margin-left: auto; }

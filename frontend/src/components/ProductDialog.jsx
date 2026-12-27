@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatPercent, formatQuantity, margin, toPaise, toRupeeText } from '../lib/format';
+import { isValidHsn } from '../lib/gst';
 import { initials, nameTint, shrinkImage } from '../lib/image';
 import { api } from '../services/api';
 import Icon from './Icon';
@@ -9,14 +10,14 @@ const UNITS = [['pcs', 'Piece'], ['pack', 'Pack'], ['kg', 'Kilogram'], ['g', 'Gr
 const GST_RATES = [0, 5, 12, 18, 28];
 
 const emptyForm = {
-  name: '', barcode: '', category_id: '', unit: 'pcs', mrp: '', price: '', cost: '', gst_rate: '0',
+  name: '', barcode: '', category_id: '', unit: 'pcs', mrp: '', price: '', cost: '', gst_rate: '0', hsn_code: '',
   track_stock: true, opening_stock: '', reorder_level: '', active: true,
 };
 
 const toForm = (product) => ({
   name: product.name, barcode: product.barcode || '', category_id: product.category_id ? String(product.category_id) : '',
   unit: product.unit, mrp: toRupeeText(product.mrp), price: toRupeeText(product.price), cost: toRupeeText(product.cost),
-  gst_rate: String(product.gst_rate), track_stock: product.track_stock, opening_stock: '',
+  gst_rate: String(product.gst_rate), hsn_code: product.hsn_code || '', track_stock: product.track_stock, opening_stock: '',
   reorder_level: product.reorder_level === null ? '' : String(product.reorder_level), active: product.active,
 });
 
@@ -53,7 +54,10 @@ function ProductForm({ product, initial, categories, onCancel, onSaved }) {
     for (const [field, label] of [['mrp', 'MRP'], ['cost', 'Cost price']]) {
       if (form[field] && toPaise(form[field]) === null) { setError(`${label} must be in rupees, e.g. 45.50.`); return; }
     }
+    const hsn = form.hsn_code.trim();
+    if (hsn && !isValidHsn(hsn)) { setError('HSN code must be 4, 6 or 8 digits, e.g. 0405 for butter and ghee.'); return; }
     const data = {
+      hsn_code: hsn || null,
       name: form.name, barcode: form.barcode.trim() || null, category_id: form.category_id ? Number(form.category_id) : null,
       unit: form.unit, mrp: toPaise(form.mrp), price, cost, gst_rate: Number(form.gst_rate), track_stock: form.track_stock,
       reorder_level: form.reorder_level === '' ? null : Number(form.reorder_level), active: form.active,
@@ -139,6 +143,10 @@ function ProductForm({ product, initial, categories, onCancel, onSaved }) {
         <select className="select" value={form.gst_rate} onChange={set('gst_rate')}>
           {[...new Set([...GST_RATES, Number(form.gst_rate)])].map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
         </select>
+      </label>
+      <label className="field">
+        <span>HSN code (for GST invoices)</span>
+        <input inputMode="numeric" maxLength={8} value={form.hsn_code} onChange={set('hsn_code')} placeholder="4–8 digits, e.g. 0405" />
       </label>
       <label className="field"><span>MRP (₹, optional)</span><input inputMode="decimal" value={form.mrp} onChange={set('mrp')} /></label>
       <label className="field"><span>Selling price (₹, incl. GST) per {form.unit}</span><input required inputMode="decimal" value={form.price} onChange={set('price')} /></label>

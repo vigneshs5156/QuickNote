@@ -9,17 +9,17 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import (
-    AuditEntry, AuthStatus, LoginRequest, LoginResponse, PasswordChange, SignupRequest, StoreSettingsIn,
+    AuditEntry, AuthStatus, LoginRequest, LoginResponse, PasswordChange, SetupProgress, SignupRequest, StoreSettingsIn,
     StoreSettingsOut, UserCreate, UserOut, UserUpdate,
 )
 from services.catalog import get_settings
 from services.subscriptions import check_room_for_user, start_trial
 from services.security import (
     audit, authenticate, check_store_open, clear_login_failures, create_session, current_token, current_user,
-    end_session, end_user_sessions, hash_password, login_locked_for, record_login_failure, require_role,
-    signup_allowed, verify_password,
+    end_session, end_user_sessions, hash_password, login_failures_by_address, login_locked_for, record_login_failure,
+    require_role, signup_allowed, verify_password,
 )
-from tables import AuditLog, Store, StoreSettings, User
+from tables import AuditLog, Bill, Product, Store, StoreSettings, User
 from tenancy import store_id_of, use_store
 
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -75,14 +75,18 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
 
 
 @router.post("/auth/login", response_model=LoginResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     key = f"{payload.store_code}:{payload.username}"
+    address = request.client.host if request.client else "unknown"
     wait = login_locked_for(key)
     if wait:
         raise HTTPException(status_code=429, detail=f"Too many wrong attempts. Try again in {wait // 60 + 1} min.")
+    if login_failures_by_address.blocked(address):
+        raise HTTPException(status_code=429, detail="Too many wrong passwords from this network. Try again in 15 minutes.")
     user = authenticate(db, payload.store_code, payload.username, payload.password)
     if user is None:
         record_login_failure(key)
+        login_failures_by_address.hit(address)
         raise HTTPException(status_code=401, detail="Wrong store code, username or password.")
     clear_login_failures(key)
     check_store_open(db.get(Store, user.store_id))
@@ -171,7 +175,8 @@ def _settings_out(db: Session) -> StoreSettingsOut:
     s = get_settings(db)
     code = db.get(Store, store_id_of(db)).code
     return StoreSettingsOut(code=code, name=s.name, address=s.address, phone=s.phone, gstin=s.gstin, receipt_footer=s.receipt_footer,
-                            round_to_rupee=s.round_to_rupee, cashier_max_discount_percent=float(s.cashier_max_discount_percent))
+                            invoice_prefix=s.invoice_prefix or "", round_to_rupee=s.round_to_rupee,
+                            cashier_max_discount_percent=float(s.cashier_max_discount_percent))
 
 
 @router.get("/settings", response_model=StoreSettingsOut)
@@ -187,6 +192,20 @@ def save_settings(payload: StoreSettingsIn, owner: User = Depends(require_role("
     audit(db, owner, "settings.updated", **payload.model_dump())
     db.commit()
     return _settings_out(db)
+
+
+@router.get("/setup-progress", response_model=SetupProgress)
+def setup_progress(_: User = Depends(require_role("owner")), db: Session = Depends(get_db)):
+    settings = get_settings(db)
+    on_sale = Product.active.is_(True)
+    return SetupProgress(
+        store_details=bool(settings.address and settings.phone),
+        gstin=bool(settings.gstin),
+        products=db.scalar(select(func.count(Product.id)).where(on_sale)),
+        hsn_missing=db.scalar(select(func.count(Product.id)).where(on_sale, Product.hsn_code.is_(None))),
+        staff=db.scalar(select(func.count(User.id)).where(User.active.is_(True), User.role != "owner")),
+        bills=db.scalar(select(func.count(Bill.id))),
+    )
 
 
 @router.get("/audit", response_model=list[AuditEntry])

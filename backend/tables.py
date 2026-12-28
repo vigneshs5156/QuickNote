@@ -286,6 +286,29 @@ class BillItem(StoreScoped, Base):
     bill: Mapped[Bill] = relationship(back_populates="items")
 
 
+class OpenOrder(StoreScoped, Base):
+    """An order that isn't paid yet: a table or customer at a food shop who keeps ordering and pays when they leave.
+    Any device in the store can add to it. Paying it makes a normal bill and deletes the order in the same
+    transaction. Holds only product ids and quantities: prices come from the product list when it is paid."""
+    __tablename__ = "open_orders"
+    __table_args__ = (UniqueConstraint("store_id", "label_key", name="uq_open_orders_store_label"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(String(40))  # "Table 3", "Ravi"
+    label_key: Mapped[str] = mapped_column(String(40))  # lower-case, so two "Table 3" orders can't be open at once
+    items: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{"product_id": 1, "quantity": 2}]
+    discount_type: Mapped[str] = mapped_column(String(8), default="amount")
+    discount_value: Mapped[float] = mapped_column(Numeric(12, 2, asdecimal=False), default=0)
+    customer_phone: Mapped[str] = mapped_column(String(20), default="")
+    customer_name: Mapped[str] = mapped_column(String(80), default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)  # goes up on each save, so stale devices can't overwrite
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by: Mapped[Optional[User]] = relationship(foreign_keys=[created_by_id], lazy="joined")
+    updated_by: Mapped[Optional[User]] = relationship(foreign_keys=[updated_by_id], lazy="joined")
+
+
 class Payment(StoreScoped, Base):
     __tablename__ = "payments"
     id: Mapped[int] = mapped_column(primary_key=True)

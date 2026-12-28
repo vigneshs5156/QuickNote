@@ -7,6 +7,7 @@ export const ACTION_LABELS = {
   'bill.void': 'Bill cancelled', 'bill.discount': 'Discount given', 'bill.returned': 'Items returned (credit note)',
   'store.exported': 'All data downloaded',
   'shift.opened': 'Shift opened', 'shift.closed': 'Shift closed',
+  'order.cancelled': 'Unpaid order cancelled',
   'product.created': 'Product added', 'product.updated': 'Product changed', 'product.hidden': 'Product hidden',
   'product.deleted': 'Product deleted', 'product.import': 'Products imported', 'stock.adjusted': 'Stock adjusted',
   'product.image_changed': 'Photo changed', 'product.image_removed': 'Photo removed', 'product.tracking_started': 'Stock tracking started',

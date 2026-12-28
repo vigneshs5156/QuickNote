@@ -15,7 +15,7 @@ from services.catalog import get_settings, move_stock
 from services.gst import credit_note_number, fiscal_year, gstin_checksum_ok, invoice_number, take_document_number
 from services.khata import change_balance, put_on_credit
 from services.security import audit, is_manager
-from tables import Bill, BillItem, CreditNote, CreditNoteItem, Customer, Payment, Product, Store, User
+from tables import Bill, BillItem, CreditNote, CreditNoteItem, Customer, OpenOrder, Payment, Product, Store, User
 from tenancy import store_id_of
 
 WHOLE_UNITS = {"pcs", "pack"}
@@ -146,6 +146,14 @@ def create_bill(db: Session, payload: BillCreate, user: User) -> Bill:
     cost_total = 0
     cost_missing = False
     number = _next_bill_number(db)  # from here the store row is locked until the bill is saved
+    if payload.open_order_id is not None:
+        # Checked under the store lock, so two counters paying the same table can't both succeed.
+        order = db.get(OpenOrder, payload.open_order_id, populate_existing=True)
+        if order is None:
+            raise HTTPException(status_code=409, detail="This order was already paid or cancelled on another device.")
+        if payload.open_order_version is not None and order.version != payload.open_order_version:
+            raise HTTPException(status_code=409, detail="Someone added to this order on another device. Open it again before taking payment.")
+        db.delete(order)
     year = fiscal_year()
     invoice_no = invoice_number(get_settings(db).invoice_prefix, year, take_document_number(db, "invoice", year))
     bill = Bill(

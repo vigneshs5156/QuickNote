@@ -151,6 +151,11 @@ export const api = {
   // Billing
   quote: (draft) => request('/bills/quote', { method: 'POST', body: draft }),
   createBill: (bill) => request('/bills', { method: 'POST', body: bill }),
+  openOrders: () => request('/open-orders'),
+  openOrder: (id) => request(`/open-orders/${id}`),
+  createOpenOrder: (order) => request('/open-orders', { method: 'POST', body: order }),
+  updateOpenOrder: (id, order) => request(`/open-orders/${id}`, { method: 'PUT', body: order }),
+  cancelOpenOrder: (id) => request(`/open-orders/${id}`, { method: 'DELETE' }),
   bills: ({ start, end, q, status }) => request(`/bills${query({ start, end, q, status, tz_offset: tz() })}`),
   bill: (id) => request(`/bills/${id}`),
   returnItems: (billId, data) => request(`/bills/${billId}/returns`, { method: 'POST', body: data }),

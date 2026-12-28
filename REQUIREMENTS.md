@@ -29,6 +29,7 @@ What a supermarket owner needs from the billing system, in order of priority.
 | 1.17 | Keep billing when the internet drops, and sync later | 3 — the app installs and opens offline with a banner; billing still needs the server |
 | 1.18 | Weighing-scale and cash-drawer integration | 3 |
 | 1.19 | GST tax invoice: invoice number per financial year (`PREFIX/26-27/N`), HSN per line, buyer GSTIN and name for B2B | 2 — built |
+| 1.20 | Open orders for food shops: customers order, eat and order more, then pay once. Saved under a table or customer name, shared by every device in the store, paid as one normal bill | 2 — built |
 
 ## 2. Products and stock
 

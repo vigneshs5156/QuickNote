@@ -23,7 +23,7 @@ from sqlalchemy import text  # noqa: E402
 
 from database import DATABASE_URL, SessionLocal  # noqa: E402
 from models import ServiceInfo  # noqa: E402
-from routers import admin, auth, catalog, data, sales, shifts, subscription  # noqa: E402
+from routers import admin, auth, catalog, data, orders, sales, shifts, subscription  # noqa: E402
 from services.setup import init_db  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s")
@@ -136,6 +136,7 @@ app.include_router(subscription.router)
 app.include_router(admin.router)
 app.include_router(data.router)
 app.include_router(shifts.router)
+app.include_router(orders.router)
 
 
 # ── Web app ─────────────────────────────────────────────────────────────────

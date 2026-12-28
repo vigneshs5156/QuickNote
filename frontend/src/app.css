@@ -156,6 +156,9 @@ kbd {
   .pos-side { position: sticky; top: 80px; }
 }
 .pos-main { display: grid; gap: 12px; min-width: 0; }
+@media (width < 980px) {
+  .pos-main > .cart-card { order: 1; }
+}
 .pos-search { position: relative; }
 .pos-search-box { width: 100%; min-height: 56px; border-width: 2px; border-color: var(--primary-action); }
 .pos-search-box input { font-size: 18px; }

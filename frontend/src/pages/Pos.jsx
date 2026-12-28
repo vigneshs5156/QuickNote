@@ -16,6 +16,8 @@ const WHOLE = new Set(['pcs', 'pack']);
 const EMPTY_DISCOUNT = { type: 'amount', text: '' };
 const EMPTY_CUSTOMER = { phone: '', name: '' };
 
+const usesTouchInput = () => window.matchMedia('(pointer: coarse)').matches;
+
 const readHeld = () => {
   try { return JSON.parse(localStorage.getItem(HELD_KEY)) || []; } catch { return []; }
 };
@@ -62,6 +64,10 @@ export default function Pos() {
   const quoteRequest = useRef(0);
 
   const focusSearch = useCallback(() => setTimeout(() => {
+    if (usesTouchInput()) {
+      if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+      return;
+    }
     window.getSelection()?.removeAllRanges(); // a stale caret elsewhere would swallow scanner input
     searchRef.current?.focus();
   }, 0), []);
@@ -320,7 +326,7 @@ export default function Pos() {
           <label className="search-box pos-search-box">
             <Icon name="search" size={20} />
             <span className="visually-hidden">Scan a barcode or search products</span>
-            <input ref={searchRef} autoFocus value={entry} onChange={(event) => setEntry(event.target.value)} onKeyDown={onSearchKey}
+            <input ref={searchRef} autoFocus={!usesTouchInput()} value={entry} onChange={(event) => setEntry(event.target.value)} onKeyDown={onSearchKey}
               placeholder="Scan barcode or type a product (3*atta adds 3)" autoComplete="off"
               role="combobox" aria-expanded={results.length > 0} aria-controls="pos-results" aria-activedescendant={results.length ? `pos-result-${highlight}` : undefined} />
             <kbd>F2</kbd>
@@ -329,7 +335,7 @@ export default function Pos() {
             <ul className="pos-results" id="pos-results" role="listbox">
               {results.map((product, index) => (
                 <li key={product.id} id={`pos-result-${index}`} role="option" aria-selected={index === highlight}
-                  onMouseDown={(event) => { event.preventDefault(); addProduct(product, parseEntry(entry).quantity); setEntry(''); setResults([]); }}
+                  onMouseDown={(event) => { event.preventDefault(); addProduct(product, parseEntry(entry).quantity); setEntry(''); setResults([]); if (usesTouchInput()) searchRef.current?.blur(); }}
                   onMouseEnter={() => setHighlight(index)}>
                   <ProductThumb product={product} size={40} />
                   <span className="result-text">
@@ -364,7 +370,7 @@ export default function Pos() {
                 <tbody>
                   {cart.map((line, index) => (
                     <CartLine key={line.product.id} index={index + 1} line={line} priced={quoteLines[line.product.id]}
-                      autoFocus={focusLine === line.product.id} onQuantity={setQuantity} onRemove={removeLine} onDone={focusSearch} />
+                      autoFocus={!usesTouchInput() && focusLine === line.product.id} onQuantity={setQuantity} onRemove={removeLine} onDone={focusSearch} />
                   ))}
                 </tbody>
               </table>
@@ -373,7 +379,7 @@ export default function Pos() {
             <div className="cart-empty">
               <span className="empty-icon"><Icon name="bag" size={22} /></span>
               <h2>New bill</h2>
-              <p>Scan a barcode, type a product name, tap a product below or use voice entry.</p>
+              <p>Scan a barcode, type a product name, tap a product or use voice entry.</p>
             </div>
           )}
         </div>

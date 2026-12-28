@@ -119,6 +119,14 @@ frontend/src/
 
 You need Python 3.11+ and Node 20+.
 
+On Windows, once the dependencies are installed, start both development servers from the project root in PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\dev.ps1
+```
+
+Open http://localhost:5173, or forward port 5173 in VS Code to use the app on your phone. Press Ctrl+C to stop both servers.
+
 ```bash
 # Backend
 cd backend

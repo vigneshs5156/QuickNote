@@ -390,8 +390,16 @@ kbd {
 .pay-button { width: 100%; min-height: 56px; font-size: 17px; }
 .pay-button kbd { color: inherit; }
 .pos-secondary-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pos-secondary-actions.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pos-secondary-actions .secondary-button { padding-inline: 6px; font-size: 13px; }
 .held-list { font-size: 14px; }
+.order-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius); background: var(--primary-light); color: var(--primary-pressed); font-size: 14px; }
+.order-banner strong { font-size: 15px; }
+.order-banner small { color: var(--text-muted); font-size: 12px; }
+.order-banner .text-button { margin-left: auto; }
+.order-name-form { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: end; }
+.order-list .order-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.order-list .order-items { display: block; max-width: 220px; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .autoprint { min-height: 32px; color: var(--text-muted); }
 
 /* Payment */

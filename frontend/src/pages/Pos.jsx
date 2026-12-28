@@ -22,6 +22,21 @@ const readHeld = () => {
   try { return JSON.parse(localStorage.getItem(HELD_KEY)) || []; } catch { return []; }
 };
 
+const PHONE = /^\+?\d{6,15}$/;
+const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** This device's changes since it opened the order (cart − base), put on top of the latest saved items, so
+ * two people adding to the same table at once both keep what they added. */
+function mergeItems(latest, base, cart) {
+  const quantities = new Map(latest.map((item) => [item.product_id, item.quantity]));
+  const mine = new Map(cart.map((line) => [line.product.id, line.quantity]));
+  for (const id of new Set([...Object.keys(base).map(Number), ...mine.keys()])) {
+    const next = Math.round(((quantities.get(id) || 0) + (mine.get(id) || 0) - (base[id] || 0)) * 1000) / 1000;
+    if (next > 0) quantities.set(id, next); else quantities.delete(id);
+  }
+  return [...quantities].map(([product_id, quantity]) => ({ product_id, quantity }));
+}
+
 function discountValue(discount) {
   if (discount.type === 'percent') return Number(discount.text) || 0;
   return toPaise(discount.text) || 0;
@@ -50,6 +65,11 @@ export default function Pos() {
   const [shelf, setShelf] = useState(null); // 'frequent' | 'all' | category id
   const [held, setHeld] = useState(readHeld);
   const [showHeld, setShowHeld] = useState(false);
+  const [orders, setOrders] = useState([]); // unpaid orders on the server, from every device in the store
+  const [showOrders, setShowOrders] = useState(false);
+  const [openOrder, setOpenOrder] = useState(null); // the unpaid order in the cart: { id, label, version, base, ... }
+  const [naming, setNaming] = useState(null); // label being typed for a new order, or null
+  const [savingOrder, setSavingOrder] = useState(false);
   const [paying, setPaying] = useState(false);
   const [saleError, setSaleError] = useState('');
   const [completed, setCompleted] = useState(null);
@@ -82,6 +102,17 @@ export default function Pos() {
     api.frequentProducts().then((data) => setFrequent(data.items)).catch(() => {});
   }, []);
   useEffect(loadFrequent, [loadFrequent]);
+
+  // Unpaid orders change on other devices (a waiter's phone), so refresh them now and then.
+  const loadOrders = useCallback(() => {
+    api.openOrders().then(setOrders).catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadOrders();
+    const timer = setInterval(loadOrders, 20000);
+    window.addEventListener('focus', loadOrders);
+    return () => { clearInterval(timer); window.removeEventListener('focus', loadOrders); };
+  }, [loadOrders]);
 
   // Every product on sale, so the cashier can tap instead of typing.
   const loadCatalog = useCallback(() => {
@@ -212,11 +243,104 @@ export default function Pos() {
     setCustomer(EMPTY_CUSTOMER);
     setSaleError('');
     setNotice(null);
+    setOpenOrder(null);
+    setNaming(null);
     focusSearch();
   }
 
+  function orderBody(label) {
+    const phone = PHONE.test(customer.phone) ? customer.phone : '';
+    return {
+      label,
+      items: cart.map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
+      discount_type: discount.type,
+      discount_value: discountValue(discount),
+      customer_phone: phone,
+      customer_name: phone ? customer.name : '',
+    };
+  }
+
+  /** Save the cart as a new unpaid order (with a label) or back into the order it came from, then start afresh. */
+  async function saveOrder(label) {
+    setSavingOrder(true);
+    try {
+      let saved;
+      let merged = false;
+      if (openOrder) {
+        try {
+          saved = await api.updateOpenOrder(openOrder.id, { ...orderBody(openOrder.label), version: openOrder.version });
+        } catch (error) {
+          if (error.status !== 409) throw error;
+          // Someone added to it on another device meanwhile: keep their items and add ours on top.
+          const latest = await api.openOrder(openOrder.id);
+          saved = await api.updateOpenOrder(openOrder.id, {
+            ...orderBody(openOrder.label), items: mergeItems(latest.items, openOrder.base, cart), version: latest.version,
+          });
+          merged = true;
+        }
+      } else {
+        saved = await api.createOpenOrder(orderBody(label));
+      }
+      clearBill();
+      setNotice({
+        tone: 'info',
+        text: merged
+          ? `Saved ${saved.label}. Someone else added to it at the same time; both sets of items are kept.`
+          : `Saved ${saved.label}. Open it from “Open orders” when they order more or are ready to pay.`,
+      });
+      loadOrders();
+    } catch (error) {
+      setNotice({ tone: 'error', text: error.message });
+    } finally {
+      setSavingOrder(false);
+    }
+  }
+
+  /** Load an unpaid order into the cart, to add items or take payment. */
+  async function openOrderInCart(order) {
+    if (cart.length && openOrder?.id !== order.id
+      && !window.confirm(`Open ${order.label}? The items in the current bill will be cleared.`)) return;
+    try {
+      const latest = await api.openOrder(order.id);
+      const ids = latest.items.map((item) => item.product_id);
+      const { items: products } = ids.length ? await api.products({ ids: ids.join(',') }) : { items: [] };
+      const byId = Object.fromEntries(products.map((product) => [product.id, product]));
+      const lines = latest.items.filter((item) => byId[item.product_id]).map((item) => ({ product: byId[item.product_id], quantity: item.quantity }));
+      const missing = latest.items.filter((item) => !byId[item.product_id]).map((item) => item.name);
+      setCart(lines);
+      setDiscount(latest.discount_value
+        ? { type: latest.discount_type, text: String(latest.discount_type === 'percent' ? latest.discount_value : latest.discount_value / 100) }
+        : EMPTY_DISCOUNT);
+      setCustomer({ phone: latest.customer_phone, name: latest.customer_name });
+      setOpenOrder({
+        id: latest.id, label: latest.label, version: latest.version, createdAt: latest.created_at, createdBy: latest.created_by_name,
+        base: Object.fromEntries(lines.map((line) => [line.product.id, line.quantity])),
+      });
+      setShowOrders(false);
+      setNaming(null);
+      setSaleError('');
+      setNotice(missing.length ? { tone: 'warning', text: `Not for sale any more, left out: ${missing.join(', ')}.` } : null);
+      focusSearch();
+    } catch (error) {
+      setNotice({ tone: 'error', text: error.message });
+      loadOrders();
+    }
+  }
+
+  async function cancelOrder(order) {
+    if (!window.confirm(`Cancel the unpaid order “${order.label}”? Its items are dropped without a bill. This shows in the activity log.`)) return;
+    try {
+      await api.cancelOpenOrder(order.id);
+      if (openOrder?.id === order.id) clearBill();
+      setNotice({ tone: 'info', text: `Cancelled ${order.label}.` });
+    } catch (error) {
+      setNotice({ tone: 'error', text: error.message });
+    }
+    loadOrders();
+  }
+
   function holdBill() {
-    if (!cart.length) return;
+    if (!cart.length || openOrder) return;
     const next = [{ id: Date.now(), at: new Date().toISOString(), cart, discount, customer, total: quote.data?.total ?? null }, ...held];
     setHeld(next);
     localStorage.setItem(HELD_KEY, JSON.stringify(next));
@@ -267,6 +391,8 @@ export default function Pos() {
         customer_name: customer.name || undefined,
         buyer_gstin: buyer?.gstin,
         buyer_name: buyer?.name,
+        open_order_id: openOrder?.id,
+        open_order_version: openOrder?.version,
       });
       setPaying(false);
       clearBill();
@@ -274,6 +400,7 @@ export default function Pos() {
       setShiftRefresh((count) => count + 1);
       loadFrequent();
       loadCatalog(); // stock levels changed
+      if (openOrder) loadOrders();
       if (autoPrint) setTimeout(() => window.print(), 50);
     } catch (error) {
       setSaleError(error.message);
@@ -348,6 +475,16 @@ export default function Pos() {
             </ul>
           )}
         </form>
+        {openOrder && (
+          <div className="order-banner" role="status">
+            <Icon name="receipt" size={18} />
+            <span>
+              <strong>{openOrder.label}</strong>{' '}
+              <small>Unpaid order · since {clock(openOrder.createdAt)}{openOrder.createdBy ? ` · opened by ${openOrder.createdBy}` : ''}</small>
+            </span>
+            <button type="button" className="text-button" disabled={savingOrder} onClick={() => saveOrder()}>Save and close</button>
+          </div>
+        )}
         {notice && (
           <div className={`pos-notice is-${notice.tone}`} role="status">
             <span>{notice.text}</span>
@@ -430,7 +567,7 @@ export default function Pos() {
       <aside className="pos-side" aria-label="Payment">
         <div className="admin-card totals-card">
           <div className="totals-head">
-            <h2>Bill total</h2>
+            <h2>{openOrder ? `${openOrder.label} total` : 'Bill total'}</h2>
             <span>{cart.length} {cart.length === 1 ? 'line' : 'lines'} · {formatQuantity(itemCount, 'pcs')} items</span>
           </div>
           <p className="grand-total" aria-live="polite">{formatMoney(q?.total ?? 0)}</p>
@@ -475,12 +612,53 @@ export default function Pos() {
           <button type="button" className="primary-button pay-button" disabled={!canPay || isTranscribing} onClick={() => setPaying(true)}>
             Take payment <kbd>F4</kbd>
           </button>
+          <div className="pos-secondary-actions is-two">
+            <button type="button" className="secondary-button" disabled={savingOrder || (!openOrder && !cart.length)}
+              onClick={() => (openOrder ? saveOrder() : setNaming(naming === null ? '' : null))} aria-expanded={openOrder ? undefined : naming !== null}>
+              {openOrder ? `Save ${openOrder.label}` : 'Save as order'}
+            </button>
+            <button type="button" className="secondary-button" onClick={() => { if (!showOrders) loadOrders(); setShowOrders(!showOrders); }} aria-expanded={showOrders}>
+              Open orders{orders.length ? ` (${orders.length})` : ''}
+            </button>
+          </div>
+          {naming !== null && !openOrder && (
+            <form className="order-name-form" onSubmit={(event) => { event.preventDefault(); if (naming.trim()) saveOrder(naming.trim()); }}>
+              <label className="field">
+                <span>Table or customer name</span>
+                <input autoFocus value={naming} maxLength={40} placeholder="Table 3" onChange={(event) => setNaming(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Escape') { setNaming(null); focusSearch(); } }} />
+              </label>
+              <button type="submit" className="primary-button" disabled={!naming.trim() || savingOrder}>Save</button>
+              <button type="button" className="secondary-button" onClick={() => { setNaming(null); focusSearch(); }}>Cancel</button>
+            </form>
+          )}
+          {showOrders && (
+            <ul className="held-list order-list">
+              {orders.length ? orders.map((order) => (
+                <li key={order.id}>
+                  <span>
+                    <strong>{order.label}{order.total !== null ? ` · ${formatMoney(order.total)}` : ''}</strong>
+                    <span className="order-items">{order.items.map((item) => `${formatQuantity(item.quantity, item.unit)} × ${item.name}`).join(', ') || 'No items yet'}</span>
+                    <small>Since {clock(order.created_at)}{order.updated_by_name ? ` · last saved by ${order.updated_by_name}` : ''}</small>
+                  </span>
+                  <span className="order-actions">
+                    <button type="button" className="text-button" onClick={() => openOrderInCart(order)}>{openOrder?.id === order.id ? 'Reload' : 'Open'}</button>
+                    <button type="button" className="text-button danger-text" onClick={() => cancelOrder(order)}>Cancel</button>
+                  </span>
+                </li>
+              )) : <li><small>No unpaid orders. Use “Save as order” to start a tab for a table or customer.</small></li>}
+            </ul>
+          )}
           <div className="pos-secondary-actions">
-            <button type="button" className="secondary-button" disabled={!cart.length} onClick={holdBill}>Hold <kbd>F8</kbd></button>
+            <button type="button" className="secondary-button" disabled={!cart.length || !!openOrder} onClick={holdBill}>Hold <kbd>F8</kbd></button>
             <button type="button" className="secondary-button" disabled={!held.length} onClick={() => setShowHeld(!showHeld)} aria-expanded={showHeld}>
               Held bills{held.length ? ` (${held.length})` : ''}
             </button>
-            <button type="button" className="secondary-button danger-text" disabled={!cart.length} onClick={() => { if (window.confirm('Clear this bill?')) clearBill(); }}>Clear</button>
+            {openOrder ? (
+              <button type="button" className="secondary-button" onClick={() => { if (window.confirm(`Close ${openOrder.label} without saving changes? The order stays open.`)) clearBill(); }}>Close</button>
+            ) : (
+              <button type="button" className="secondary-button danger-text" disabled={!cart.length} onClick={() => { if (window.confirm('Clear this bill?')) clearBill(); }}>Clear</button>
+            )}
           </div>
           {showHeld && held.length > 0 && (
             <ul className="held-list">

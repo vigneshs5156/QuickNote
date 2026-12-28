@@ -237,12 +237,51 @@ class BillDraft(BaseModel):
 
 class BillCreate(BillDraft):
     payments: List[PaymentIn] = Field(min_length=1, max_length=3)
+    # Paying an open order: it is deleted with the bill saved, if nobody changed it since `open_order_version`.
+    open_order_id: Optional[int] = None
+    open_order_version: Optional[int] = None
     cash_tendered: Optional[Money] = None
     customer_phone: Optional[Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9]{6,15}$")]] = None
     customer_name: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]] = None
     # A registered business buying: printed on the tax invoice and reported as B2B in GSTR-1.
     buyer_gstin: Optional[Gstin] = None
     buyer_name: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]] = None
+
+
+class OpenOrderIn(BaseModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    items: List[BillItemIn] = Field(default_factory=list, max_length=500)
+    discount_type: Literal["amount", "percent"] = "amount"
+    discount_value: float = Field(default=0, ge=0)
+    customer_phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^(\+?[0-9]{6,15})?$")] = ""
+    customer_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+
+
+class OpenOrderUpdate(OpenOrderIn):
+    version: int  # the version this device last saw; a newer one on the server means someone else changed it
+
+
+class OpenOrderLine(BaseModel):
+    product_id: int
+    name: str
+    unit: str
+    quantity: float
+
+
+class OpenOrderOut(BaseModel):
+    id: int
+    label: str
+    items: List[OpenOrderLine]
+    discount_type: str
+    discount_value: float
+    customer_phone: str
+    customer_name: str
+    total: Optional[int]  # None when it can't be priced, e.g. a product was hidden
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    created_by_name: str
+    updated_by_name: str
 
 
 class BillLineOut(BaseModel):

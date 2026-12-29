@@ -1,0 +1,18 @@
+.gcloudignore
+.git
+.gitignore
+#!include:.gitignore
+
+# Keep local credentials and artifacts out of Cloud Build source uploads.
+**/.env
+**/.env.*
+!backend/.env.example
+**/venv
+**/.venv
+**/*.sqlite3*
+**/*.dump*
+**/.pytest_cache
+.agents/
+.codex/
+.aws/
+gha-creds-*.json

@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from tables import Plan, Product, Store, SubscriptionPayment, User
@@ -80,6 +80,12 @@ def start_trial(db: Session, store: Store) -> None:
     plan = db.scalar(select(Plan).where(Plan.code == trial_plan_code()))
     if plan is not None and trial_days() > 0:
         store.plan, store.trial_ends_at = plan, _now() + timedelta(days=trial_days())
+
+
+def lock_subscription(db: Session, store_id: int) -> Store:
+    """Serialize every plan change for one store and reload its current subscription."""
+    db.execute(update(Store).where(Store.id == store_id).values(next_bill_number=Store.next_bill_number))
+    return db.get(Store, store_id, populate_existing=True)
 
 
 def apply_payment(db: Session, store: Store, payment: SubscriptionPayment) -> None:

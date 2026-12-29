@@ -25,6 +25,7 @@ from database import DATABASE_URL, SessionLocal  # noqa: E402
 from models import ServiceInfo  # noqa: E402
 from routers import admin, auth, catalog, data, orders, sales, shifts, subscription  # noqa: E402
 from services.setup import init_db  # noqa: E402
+from services.mailer import validate_mail_config  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s")
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ if os.getenv("SENTRY_DSN"):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    validate_mail_config()
     init_db()
     logger.info("Database ready (%s)", "PostgreSQL" if DATABASE_URL.startswith("postgresql") else "SQLite")
     yield

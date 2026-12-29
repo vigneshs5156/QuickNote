@@ -234,8 +234,11 @@ class CustomerLedger(StoreScoped, Base):
 
 class Bill(StoreScoped, Base):
     __tablename__ = "bills"
-    __table_args__ = (UniqueConstraint("store_id", "number", name="uq_bills_store_number"),)
+    __table_args__ = (UniqueConstraint("store_id", "number", name="uq_bills_store_number"),
+                      UniqueConstraint("store_id", "idempotency_key", name="uq_bills_store_idempotency"))
     id: Mapped[int] = mapped_column(primary_key=True)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    request_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     number: Mapped[int] = mapped_column(Integer)  # 1, 2, 3… within the store; printed on the receipt
     # GST invoice number: a series per financial year, e.g. "FM/25-26/42". At most 16 characters, as GST rules ask.
     invoice_no: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)

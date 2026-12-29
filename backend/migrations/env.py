@@ -4,7 +4,7 @@ All pending migrations run in one transaction: if any step fails, the database i
 """
 
 from alembic import context
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 
 import tables  # noqa: F401  (registers the tables)
 from database import DATABASE_URL, IS_SQLITE, Base, engine
@@ -31,11 +31,18 @@ def _sqlite_engine():
 
 
 def run_migrations() -> None:
+    supplied = context.config.attributes.get("connection")
+    if supplied is not None:
+        context.configure(connection=supplied, target_metadata=Base.metadata)
+        context.run_migrations()
+        return
     migration_engine = _sqlite_engine() if IS_SQLITE else engine
     try:
         with migration_engine.connect() as connection:
             context.configure(connection=connection, target_metadata=Base.metadata, render_as_batch=IS_SQLITE)
             with connection.begin():
+                if not IS_SQLITE:
+                    connection.execute(text("SELECT pg_advisory_xact_lock(417062931)"))
                 context.run_migrations()
                 if IS_SQLITE:
                     problems = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()

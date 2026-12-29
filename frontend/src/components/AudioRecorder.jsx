@@ -10,7 +10,7 @@ function formatTime(seconds) {
 
 /** Record speech, turn it into catalogue items. onItems(items) returns a short summary to show. */
 export default function AudioRecorder({ onItems, onProcessingChange, disabled }) {
-  const { isRecording, audioBlob, audioUrl, startRecording, stopRecording, resetRecording } = useAudioRecorder();
+  const { isRecording, startRecording, stopRecording } = useAudioRecorder();
   const [isStarting, setIsStarting] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -37,21 +37,21 @@ export default function AudioRecorder({ onItems, onProcessingChange, disabled })
   }
 
   async function handleTranscribe() {
-    if (!audioBlob?.size) {
-      setFeedback({ error: true, message: 'This recording is empty. Discard it and record again.' });
-      return;
-    }
     setIsProcessing(true);
     onProcessingChange(true);
     setFeedback(null);
     try {
+      const audioBlob = await stopRecording();
+      if (!audioBlob?.size) {
+        setFeedback({ error: true, message: 'This recording is empty. Record the items again.' });
+        return;
+      }
       const { items, transcript } = await api.transcribe(audioBlob);
       if (!items?.length) {
         setFeedback({ error: true, message: 'No products were picked up. Say the product names and quantities again.', transcript });
         return;
       }
       const summary = await onItems(items);
-      resetRecording();
       setFeedback({ error: summary.error, message: summary.message, transcript });
     } catch (error) {
       setFeedback({ error: true, message: error.message || 'Could not process this recording. Try again, or scan and search instead.' });
@@ -61,44 +61,25 @@ export default function AudioRecorder({ onItems, onProcessingChange, disabled })
     }
   }
 
-  function handleDiscard() {
-    resetRecording();
-    setFeedback(null);
-  }
-
   return (
     <details className="voice-card">
       <summary className="voice-toggle">
         <span className="voice-toggle-icon"><Icon name="mic" size={18} /></span>
         <span>Voice entry</span>
-        {isRecording && <span className="voice-collapsed-status recording-time">Recording</span>}
+        {isRecording && !isProcessing && <span className="voice-collapsed-status recording-time">Recording</span>}
         {isProcessing && <span className="voice-collapsed-status">Processing…</span>}
-        {!isProcessing && audioUrl && <span className="voice-collapsed-status">Audio ready</span>}
         <Icon name="chevron" size={18} />
       </summary>
       <div className="voice-content">
         <p className="voice-example">Try “Two Amul butter, half kilo sugar and one Tata salt.”</p>
 
-        {audioUrl ? (
-          <div className="recording-review">
-            <audio src={audioUrl} controls preload="metadata" aria-label="Your recording" />
-            <div className="recording-actions">
-              <button type="button" className="voice-button" onClick={handleTranscribe} disabled={disabled || isProcessing}>
-                {isProcessing ? <span className="spinner" aria-hidden="true" /> : <Icon name="plus" size={18} />}
-                {isProcessing ? 'Processing…' : 'Add to bill'}
-              </button>
-              <button type="button" className="discard-button" onClick={handleDiscard} disabled={isProcessing}>Discard</button>
-            </div>
-          </div>
-        ) : (
-          <div className="recording-actions">
-            <button type="button" className={`voice-button${isRecording ? ' is-recording' : ''}`} onClick={isRecording ? stopRecording : handleStart} disabled={isStarting}>
-              <Icon name={isRecording ? 'stop' : 'mic'} size={18} />
-              {isRecording ? 'Stop recording' : isStarting ? 'Opening microphone…' : 'Start recording'}
-            </button>
-            {isRecording && <span className="recording-time">Recording {formatTime(elapsed)}</span>}
-          </div>
-        )}
+        <div className="recording-actions">
+          <button type="button" className="voice-button" onClick={isRecording ? handleTranscribe : handleStart} disabled={disabled || isStarting || isProcessing}>
+            {isProcessing ? <span className="spinner" aria-hidden="true" /> : <Icon name={isRecording ? 'plus' : 'mic'} size={18} />}
+            {isProcessing ? 'Processing…' : isRecording ? 'Add to bill' : isStarting ? 'Opening microphone…' : 'Record items'}
+          </button>
+          {isRecording && !isProcessing && <span className="recording-time">Recording {formatTime(elapsed)}</span>}
+        </div>
         {visibleFeedback && (
           <div className={`voice-feedback${visibleFeedback.error ? ' feedback-error' : ''}`} role={visibleFeedback.error ? 'alert' : 'status'}>
             {!visibleFeedback.error && <Icon name="check" size={17} />}

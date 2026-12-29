@@ -64,6 +64,9 @@ class Store(Base):
     status_changed_at: Mapped[Optional[datetime]] = mapped_column(TZDateTime(), nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")  # platform admins' private notes
     next_bill_number: Mapped[int] = mapped_column(Integer, default=1)
+    # Open orders are numbered 1, 2, 3… each day: order_day is the shop's local date the count belongs to.
+    order_day: Mapped[str] = mapped_column(String(10), default="")  # "2026-12-29"
+    next_order_number: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     # Subscription. While paid_until (or else trial_ends_at) is ahead, the store has `plan`; afterwards, Free.
     plan_id: Mapped[Optional[int]] = mapped_column(ForeignKey("plans.id"), nullable=True)
@@ -293,8 +296,11 @@ class OpenOrder(StoreScoped, Base):
     __tablename__ = "open_orders"
     __table_args__ = (UniqueConstraint("store_id", "label_key", name="uq_open_orders_store_label"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    label: Mapped[str] = mapped_column(String(40))  # "Table 3", "Ravi"
-    label_key: Mapped[str] = mapped_column(String(40))  # lower-case, so two "Table 3" orders can't be open at once
+    number: Mapped[int] = mapped_column(Integer, default=0)  # the day's order number; 0 for orders from before numbering
+    order_day: Mapped[str] = mapped_column(String(10), default="")  # the shop's local date the number belongs to
+    label: Mapped[str] = mapped_column(String(40), default="")  # optional: "Table 3", "Ravi"
+    # Lower-case label, so two "Table 3" orders can't be open at once. NULL when there is no label: NULLs never clash.
+    label_key: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     items: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{"product_id": 1, "quantity": 2}]
     discount_type: Mapped[str] = mapped_column(String(8), default="amount")
     discount_value: Mapped[float] = mapped_column(Numeric(12, 2, asdecimal=False), default=0)

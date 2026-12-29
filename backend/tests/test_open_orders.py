@@ -88,3 +88,44 @@ def test_hidden_product_cant_be_ordered(client):
     client.delete(f"/api/products/{gone}", headers=S["owner"])
     r = client.post("/api/open-orders", headers=S["waiter"], json={"label": "Table 5", "items": [{"product_id": gone, "quantity": 1}]})
     assert r.status_code == 400
+
+
+def test_orders_are_numbered_each_day_and_the_name_is_optional(client, monkeypatch):
+    from datetime import datetime, timezone
+    import routers.orders as orders
+
+    class Clock(datetime):
+        now_value = datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_value
+
+    monkeypatch.setattr(orders, "datetime", Clock)
+    owner = auth(client.post("/api/auth/signup", json={"store_name": "Idli Shop", "store_code": "idli-shop", "full_name": "Kala",
+                                                        "username": "kala", "password": "kala-pass-1"}).json()["token"])
+    tea = client.post("/api/products", headers=owner, json={"name": "Tea", "price": 1500, "track_stock": False}).json()["id"]
+    line = [{"product_id": tea, "quantity": 1}]
+
+    first = client.post("/api/open-orders", headers=owner, json={"items": line, "tz_offset": -330})
+    assert first.status_code == 201
+    assert (first.json()["number"], first.json()["label"], first.json()["title"]) == (1, "", "Order #1")
+    second = client.post("/api/open-orders", headers=owner, json={"label": "Table 3", "items": line, "tz_offset": -330}).json()
+    assert (second["number"], second["title"]) == (2, "Order #2 · Table 3")
+    # Several unnamed orders can be open at once.
+    third = client.post("/api/open-orders", headers=owner, json={"label": "  ", "tz_offset": -330}).json()
+    assert third["title"] == "Order #3"
+
+    # Paying an order doesn't free its number for reuse.
+    pay = {"items": line, "payments": [{"method": "cash", "amount": 1500}], "open_order_id": first.json()["id"]}
+    assert client.post("/api/bills", headers=owner, json=pay).status_code == 201
+    assert client.post("/api/open-orders", headers=owner, json={"tz_offset": -330}).json()["number"] == 4
+
+    # Saving an unnamed order keeps it unnamed; giving it a name later works too.
+    renamed = client.put(f"/api/open-orders/{third['id']}", headers=owner, json={"label": "Ravi", "items": line, "version": 1}).json()
+    assert renamed["title"] == "Order #3 · Ravi" and renamed["number"] == 3
+
+    # 19:00 UTC is past midnight in India: a new day starts again from 1.
+    Clock.now_value = datetime(2026, 12, 29, 19, 0, tzinfo=timezone.utc)
+    assert client.post("/api/open-orders", headers=owner, json={"tz_offset": -330}).json()["number"] == 1
+    assert client.post("/api/open-orders", headers=owner, json={"tz_offset": -330}).json()["number"] == 2

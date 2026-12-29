@@ -19,6 +19,9 @@ import { formatDate } from './lib/format';
 import './admin.css';
 import './app.css';
 
+// Store-facing plans are hidden while pricing is being finalized.
+const STORE_PLAN_PAGE_ENABLED = false;
+
 const PAGES = [
   { id: 'pos', label: 'Billing', icon: 'receipt', role: 'cashier', Component: Pos },
   { id: 'bills', label: 'Bills', icon: 'history', role: 'cashier', Component: Bills },
@@ -28,7 +31,7 @@ const PAGES = [
   { id: 'inventory', label: 'Stock', icon: 'box', role: 'manager', Component: Inventory },
   { id: 'customers', label: 'Customers', icon: 'users', role: 'manager', Component: Customers },
   { id: 'staff', label: 'Staff', icon: 'lock', role: 'owner', Component: Staff },
-  { id: 'plan', label: 'Plan', icon: 'card', role: 'owner', Component: Plan },
+  ...(STORE_PLAN_PAGE_ENABLED ? [{ id: 'plan', label: 'Plan', icon: 'card', role: 'owner', Component: Plan }] : []),
   { id: 'settings', label: 'Settings', icon: 'settings', role: 'cashier', Component: Settings },
 ];
 
@@ -51,7 +54,7 @@ export default function App() {
       }
       const [me, store] = await Promise.all([api.me(), api.settings()]);
       rememberedStore.set(store.code, store.name);
-      setSubscription(me.role === 'owner' ? await api.subscription().catch(() => null) : null);
+      setSubscription(STORE_PLAN_PAGE_ENABLED && me.role === 'owner' ? await api.subscription().catch(() => null) : null);
       setUser(me);
       setSettings(store);
       setBoot({ status: 'ready' });
@@ -119,7 +122,7 @@ export default function App() {
         </div>
       </header>
       <OfflineBanner />
-      {page.id !== 'plan' && <PlanReminder subscription={subscription} />}
+      {STORE_PLAN_PAGE_ENABLED && page.id !== 'plan' && <PlanReminder subscription={subscription} />}
       {user.role === 'owner' && <GettingStarted storeCode={settings.code} pageId={page.id} />}
       <main className={`workspace ${page.id === 'pos' ? 'pos-workspace' : 'admin-workspace'}`}>
         <Component key={page.id} />

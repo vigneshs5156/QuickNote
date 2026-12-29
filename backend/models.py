@@ -249,12 +249,14 @@ class BillCreate(BillDraft):
 
 
 class OpenOrderIn(BaseModel):
-    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] = ""  # optional table or customer name
     items: List[BillItemIn] = Field(default_factory=list, max_length=500)
     discount_type: Literal["amount", "percent"] = "amount"
     discount_value: float = Field(default=0, ge=0)
     customer_phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^(\+?[0-9]{6,15})?$")] = ""
     customer_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+    # The browser's Date.getTimezoneOffset(): a new order's number counts within the shop's local day.
+    tz_offset: int = Field(default=0, ge=-14 * 60, le=14 * 60)
 
 
 class OpenOrderUpdate(OpenOrderIn):
@@ -270,7 +272,9 @@ class OpenOrderLine(BaseModel):
 
 class OpenOrderOut(BaseModel):
     id: int
+    number: int  # the day's order number, 0 for orders from before numbering
     label: str
+    title: str  # what to show: "Order #3 · Table 3", "Order #3", or the label of an old order
     items: List[OpenOrderLine]
     discount_type: str
     discount_value: float

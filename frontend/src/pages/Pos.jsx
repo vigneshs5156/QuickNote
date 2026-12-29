@@ -252,6 +252,7 @@ export default function Pos() {
     const phone = PHONE.test(customer.phone) ? customer.phone : '';
     return {
       label,
+      tz_offset: new Date().getTimezoneOffset(),
       items: cart.map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
       discount_type: discount.type,
       discount_value: discountValue(discount),
@@ -260,7 +261,7 @@ export default function Pos() {
     };
   }
 
-  /** Save the cart as a new unpaid order (with a label) or back into the order it came from, then start afresh. */
+  /** Save the cart as a new unpaid order (numbered by the server, with an optional label) or back into the order it came from, then start afresh. */
   async function saveOrder(label) {
     setSavingOrder(true);
     try {
@@ -279,14 +280,14 @@ export default function Pos() {
           merged = true;
         }
       } else {
-        saved = await api.createOpenOrder(orderBody(label));
+        saved = await api.createOpenOrder(orderBody(label ?? ''));
       }
       clearBill();
       setNotice({
         tone: 'info',
         text: merged
-          ? `Saved ${saved.label}. Someone else added to it at the same time; both sets of items are kept.`
-          : `Saved ${saved.label}. Open it from “Open orders” when they order more or are ready to pay.`,
+          ? `Saved ${saved.title}. Someone else added to it at the same time; both sets of items are kept.`
+          : `Saved ${saved.title}. Open it from “Open orders” when they order more or are ready to pay.`,
       });
       loadOrders();
     } catch (error) {
@@ -299,7 +300,7 @@ export default function Pos() {
   /** Load an unpaid order into the cart, to add items or take payment. */
   async function openOrderInCart(order) {
     if (cart.length && openOrder?.id !== order.id
-      && !window.confirm(`Open ${order.label}? The items in the current bill will be cleared.`)) return;
+      && !window.confirm(`Open ${order.title}? The items in the current bill will be cleared.`)) return;
     try {
       const latest = await api.openOrder(order.id);
       const ids = latest.items.map((item) => item.product_id);
@@ -313,7 +314,7 @@ export default function Pos() {
         : EMPTY_DISCOUNT);
       setCustomer({ phone: latest.customer_phone, name: latest.customer_name });
       setOpenOrder({
-        id: latest.id, label: latest.label, version: latest.version, createdAt: latest.created_at, createdBy: latest.created_by_name,
+        id: latest.id, label: latest.label, title: latest.title, version: latest.version, createdAt: latest.created_at, createdBy: latest.created_by_name,
         base: Object.fromEntries(lines.map((line) => [line.product.id, line.quantity])),
       });
       setShowOrders(false);
@@ -328,11 +329,11 @@ export default function Pos() {
   }
 
   async function cancelOrder(order) {
-    if (!window.confirm(`Cancel the unpaid order “${order.label}”? Its items are dropped without a bill. This shows in the activity log.`)) return;
+    if (!window.confirm(`Cancel the unpaid order “${order.title}”? Its items are dropped without a bill. This shows in the activity log.`)) return;
     try {
       await api.cancelOpenOrder(order.id);
       if (openOrder?.id === order.id) clearBill();
-      setNotice({ tone: 'info', text: `Cancelled ${order.label}.` });
+      setNotice({ tone: 'info', text: `Cancelled ${order.title}.` });
     } catch (error) {
       setNotice({ tone: 'error', text: error.message });
     }
@@ -479,7 +480,7 @@ export default function Pos() {
           <div className="order-banner" role="status">
             <Icon name="receipt" size={18} />
             <span>
-              <strong>{openOrder.label}</strong>{' '}
+              <strong>{openOrder.title}</strong>{' '}
               <small>Unpaid order · since {clock(openOrder.createdAt)}{openOrder.createdBy ? ` · opened by ${openOrder.createdBy}` : ''}</small>
             </span>
             <button type="button" className="text-button" disabled={savingOrder} onClick={() => saveOrder()}>Save and close</button>
@@ -567,7 +568,7 @@ export default function Pos() {
       <aside className="pos-side" aria-label="Payment">
         <div className="admin-card totals-card">
           <div className="totals-head">
-            <h2>{openOrder ? `${openOrder.label} total` : 'Bill total'}</h2>
+            <h2>{openOrder ? `${openOrder.title} total` : 'Bill total'}</h2>
             <span>{cart.length} {cart.length === 1 ? 'line' : 'lines'} · {formatQuantity(itemCount, 'pcs')} items</span>
           </div>
           <p className="grand-total" aria-live="polite">{formatMoney(q?.total ?? 0)}</p>
@@ -615,20 +616,20 @@ export default function Pos() {
           <div className="pos-secondary-actions is-two">
             <button type="button" className="secondary-button" disabled={savingOrder || (!openOrder && !cart.length)}
               onClick={() => (openOrder ? saveOrder() : setNaming(naming === null ? '' : null))} aria-expanded={openOrder ? undefined : naming !== null}>
-              {openOrder ? `Save ${openOrder.label}` : 'Save as order'}
+              {openOrder ? `Save ${openOrder.title}` : 'Save as order'}
             </button>
             <button type="button" className="secondary-button" onClick={() => { if (!showOrders) loadOrders(); setShowOrders(!showOrders); }} aria-expanded={showOrders}>
               Open orders{orders.length ? ` (${orders.length})` : ''}
             </button>
           </div>
           {naming !== null && !openOrder && (
-            <form className="order-name-form" onSubmit={(event) => { event.preventDefault(); if (naming.trim()) saveOrder(naming.trim()); }}>
+            <form className="order-name-form" onSubmit={(event) => { event.preventDefault(); saveOrder(naming.trim()); }}>
               <label className="field">
-                <span>Table or customer name</span>
-                <input autoFocus value={naming} maxLength={40} placeholder="Table 3" onChange={(event) => setNaming(event.target.value)}
+                <span>Table or customer name (optional)</span>
+                <input autoFocus value={naming} maxLength={40} placeholder="e.g. Table 3" onChange={(event) => setNaming(event.target.value)}
                   onKeyDown={(event) => { if (event.key === 'Escape') { setNaming(null); focusSearch(); } }} />
               </label>
-              <button type="submit" className="primary-button" disabled={!naming.trim() || savingOrder}>Save</button>
+              <button type="submit" className="primary-button" disabled={savingOrder}>Save</button>
               <button type="button" className="secondary-button" onClick={() => { setNaming(null); focusSearch(); }}>Cancel</button>
             </form>
           )}
@@ -637,7 +638,7 @@ export default function Pos() {
               {orders.length ? orders.map((order) => (
                 <li key={order.id}>
                   <span>
-                    <strong>{order.label}{order.total !== null ? ` · ${formatMoney(order.total)}` : ''}</strong>
+                    <strong>{order.title}{order.total !== null ? ` · ${formatMoney(order.total)}` : ''}</strong>
                     <span className="order-items">{order.items.map((item) => `${formatQuantity(item.quantity, item.unit)} × ${item.name}`).join(', ') || 'No items yet'}</span>
                     <small>Since {clock(order.created_at)}{order.updated_by_name ? ` · last saved by ${order.updated_by_name}` : ''}</small>
                   </span>
@@ -655,7 +656,7 @@ export default function Pos() {
               Held bills{held.length ? ` (${held.length})` : ''}
             </button>
             {openOrder ? (
-              <button type="button" className="secondary-button" onClick={() => { if (window.confirm(`Close ${openOrder.label} without saving changes? The order stays open.`)) clearBill(); }}>Close</button>
+              <button type="button" className="secondary-button" onClick={() => { if (window.confirm(`Close ${openOrder.title} without saving changes? The order stays open.`)) clearBill(); }}>Close</button>
             ) : (
               <button type="button" className="secondary-button danger-text" disabled={!cart.length} onClick={() => { if (window.confirm('Clear this bill?')) clearBill(); }}>Clear</button>
             )}

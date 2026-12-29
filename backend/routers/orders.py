@@ -1,16 +1,17 @@
 """Open orders, for food shops: a table or customer orders, eats, orders more, and pays when they leave.
 
-Staff open an order under a label ("Table 3", "Ravi") and any device in the store can add to it. Each save
+Each new order gets the day's next number (Order #1, #2… restarting at the shop's midnight) and can also carry an
+optional label ("Table 3", "Ravi"). Any device in the store can add to it. Each save
 carries the version the device last saw, so two phones adding to the same table can't silently overwrite each
 other. Paying goes through POST /api/bills with open_order_id; that saves the bill and deletes the order in one
 transaction, so an order can't be paid twice. Stock moves only when the bill is paid.
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,8 @@ from database import get_db
 from models import BillDraft, BillItemIn, OpenOrderIn, OpenOrderLine, OpenOrderOut, OpenOrderUpdate
 from services.billing import price_draft
 from services.security import audit, current_user
-from tables import OpenOrder, Product, User
+from tables import OpenOrder, Product, Store, User
+from tenancy import store_id_of
 
 router = APIRouter(prefix="/api/open-orders", tags=["open orders"])
 
@@ -41,6 +43,29 @@ def _check_products(db: Session, items: list[dict]) -> None:
         raise HTTPException(status_code=400, detail=f"Product #{min(missing)} is not for sale any more. Remove it from the order.")
 
 
+def order_title(order: OpenOrder) -> str:
+    if not order.number:
+        return order.label
+    return f"Order #{order.number} · {order.label}" if order.label else f"Order #{order.number}"
+
+
+def _label_key(label: str) -> str | None:
+    return label.lower() if label else None
+
+
+def _next_order_number(db: Session, tz_offset_minutes: int) -> tuple[int, str]:
+    """Take the next order number for the shop's local day; the count starts again at 1 on a new day. Done in one
+    UPDATE, which locks the store row until the order is saved, so two devices never get the same number."""
+    day = (datetime.now(timezone.utc) - timedelta(minutes=tz_offset_minutes)).date().isoformat()
+    store_id = store_id_of(db)
+    db.execute(
+        update(Store).where(Store.id == store_id).values(
+            next_order_number=case((Store.order_day == day, Store.next_order_number + 1), else_=2), order_day=day,
+        ).execution_options(synchronize_session=False)
+    )
+    return db.scalar(select(Store.next_order_number).where(Store.id == store_id)) - 1, day
+
+
 def order_out(db: Session, order: OpenOrder, user: User) -> OpenOrderOut:
     items = json.loads(order.items or "[]")
     products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_([i["product_id"] for i in items])))} if items else {}
@@ -59,7 +84,7 @@ def order_out(db: Session, order: OpenOrder, user: User) -> OpenOrderOut:
         except HTTPException:
             total = None
     return OpenOrderOut(
-        id=order.id, label=order.label, items=lines, discount_type=order.discount_type,
+        id=order.id, number=order.number, label=order.label, title=order_title(order), items=lines, discount_type=order.discount_type,
         discount_value=float(order.discount_value or 0), customer_phone=order.customer_phone,
         customer_name=order.customer_name, total=total, version=order.version, created_at=order.created_at,
         updated_at=order.updated_at, created_by_name=order.created_by.full_name if order.created_by else "",
@@ -88,13 +113,14 @@ def get_order(order_id: int, user: User = Depends(current_user), db: Session = D
 
 @router.post("", response_model=OpenOrderOut, status_code=201)
 def create_order(payload: OpenOrderIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    key = payload.label.lower()
-    if db.scalar(select(OpenOrder.id).where(OpenOrder.label_key == key)) is not None:
+    key = _label_key(payload.label)
+    if key and db.scalar(select(OpenOrder.id).where(OpenOrder.label_key == key)) is not None:
         raise _label_taken(payload.label)
     items = _merged(payload.items)
     _check_products(db, items)
+    number, day = _next_order_number(db, payload.tz_offset)
     order = OpenOrder(
-        label=payload.label, label_key=key, items=json.dumps(items), discount_type=payload.discount_type,
+        number=number, order_day=day, label=payload.label, label_key=key, items=json.dumps(items), discount_type=payload.discount_type,
         discount_value=payload.discount_value, customer_phone=payload.customer_phone, customer_name=payload.customer_name,
         created_by_id=user.id, updated_by_id=user.id,
     )
@@ -111,8 +137,8 @@ def create_order(payload: OpenOrderIn, user: User = Depends(current_user), db: S
 def update_order(order_id: int, payload: OpenOrderUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if db.get(OpenOrder, order_id) is None:
         raise HTTPException(status_code=404, detail="This order was paid or cancelled.")
-    key = payload.label.lower()
-    if db.scalar(select(OpenOrder.id).where(OpenOrder.label_key == key, OpenOrder.id != order_id)) is not None:
+    key = _label_key(payload.label)
+    if key and db.scalar(select(OpenOrder.id).where(OpenOrder.label_key == key, OpenOrder.id != order_id)) is not None:
         raise _label_taken(payload.label)
     items = _merged(payload.items)
     _check_products(db, items)
@@ -144,7 +170,7 @@ def cancel_order(order_id: int, user: User = Depends(current_user), db: Session 
     if order is None:
         return Response(status_code=204)
     out = order_out(db, order, user)
-    audit(db, user, "order.cancelled", label=order.label, items=", ".join(f"{line.quantity:g} {line.name}" for line in out.items),
+    audit(db, user, "order.cancelled", label=order_title(order), items=", ".join(f"{line.quantity:g} {line.name}" for line in out.items),
           total=out.total)
     db.delete(order)
     db.commit()

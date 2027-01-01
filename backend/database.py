@@ -17,6 +17,8 @@ DEFAULT_SQLITE_PATH = Path(__file__).resolve().parent / "orders.sqlite3"
 
 def _database_url() -> str:
     url = os.getenv("DATABASE_URL", "").strip()
+    if (os.getenv("K_SERVICE") or os.getenv("CLOUD_RUN_JOB")) and (not url or url.startswith("sqlite")):
+        raise RuntimeError("Configure a persistent PostgreSQL DATABASE_URL for Cloud Run.")
     if not url:
         return f"sqlite:///{DEFAULT_SQLITE_PATH}"
     # Many hosts hand out postgres:// URLs; SQLAlchemy needs the driver named.

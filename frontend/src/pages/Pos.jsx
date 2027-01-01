@@ -53,6 +53,11 @@ function parseEntry(raw) {
 
 export default function Pos() {
   const { settings, user } = useApp();
+  const pendingKey = `quicknote-pending-sale:${settings.code}:${user.id}`;
+  const [pendingSale, setPendingSale] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(pendingKey)); } catch { return null; }
+  });
+  const submittingSale = useRef(false);
   const canEditProducts = hasRole(user, 'manager');
   const [newProduct, setNewProduct] = useState(null); // null | { name?, barcode? } pre-fill for the add dialog
   const [restored] = useState(() => (draft?.userId === user.id ? draft : null));
@@ -394,33 +399,65 @@ export default function Pos() {
   }
 
   async function completeSale({ payments, cashTendered, buyer }) {
-    setSaleError('');
+    const payload = {
+      items: cart.map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
+      discount_type: discount.type,
+      discount_value: discountValue(discount),
+      payments,
+      cash_tendered: cashTendered,
+      customer_phone: customer.phone || undefined,
+      customer_name: customer.name || undefined,
+      buyer_gstin: buyer?.gstin,
+      buyer_name: buyer?.name,
+      open_order_id: openOrder?.id,
+      open_order_version: openOrder?.version,
+    };
+    if (pendingSale) {
+      const { idempotency_key: key, ...original } = pendingSale;
+      if (JSON.stringify(original) !== JSON.stringify(payload)) {
+        setSaleError('A previous payment may have been saved. Close this dialog and retry that payment before making changes.');
+        return;
+      }
+      return submitSale({ ...original, idempotency_key: key });
+    }
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    return submitSale({ ...payload, idempotency_key: key });
+  }
+
+  function rememberSale(payload) {
+    setPendingSale(payload);
     try {
-      const bill = await api.createBill({
-        items: cart.map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
-        discount_type: discount.type,
-        discount_value: discountValue(discount),
-        payments,
-        cash_tendered: cashTendered,
-        customer_phone: customer.phone || undefined,
-        customer_name: customer.name || undefined,
-        buyer_gstin: buyer?.gstin,
-        buyer_name: buyer?.name,
-        open_order_id: openOrder?.id,
-        open_order_version: openOrder?.version,
-      });
+      if (payload) sessionStorage.setItem(pendingKey, JSON.stringify(payload));
+      else sessionStorage.removeItem(pendingKey);
+    } catch { /* The in-memory attempt still protects retries if storage is unavailable. */ }
+  }
+
+  async function submitSale(payload) {
+    if (submittingSale.current) return;
+    submittingSale.current = true;
+    setSaleError('');
+    rememberSale(payload);
+    try {
+      const bill = await api.createBill(payload);
+      rememberSale(null);
       setPaying(false);
       clearBill();
       setCompleted(bill);
       setShiftRefresh((count) => count + 1);
       loadFrequent();
       loadCatalog(); // stock levels changed
-      if (openOrder) loadOrders();
+      if (payload.open_order_id) loadOrders();
       if (autoPrint) setTimeout(() => window.print(), 50);
     } catch (error) {
+      // A network or server error may arrive after the database committed the sale.
+      // Keep the exact request for recovery, including after a page reload.
+      if ([400, 404, 409, 422].includes(error.status)) rememberSale(null);
       setSaleError(error.message);
+      setNotice({ tone: 'error', text: error.message });
       if (error.status === 409) setDiscount((current) => ({ ...current })); // re-price
       throw error;
+    } finally {
+      submittingSale.current = false;
     }
   }
 
@@ -437,7 +474,7 @@ export default function Pos() {
         return;
       }
       if (event.key === 'F2') { event.preventDefault(); searchRef.current?.focus(); }
-      if (event.key === 'F4' && cart.length && quote.data && !quote.error) { event.preventDefault(); setPaying(true); }
+      if (event.key === 'F4' && !pendingSale && cart.length && quote.data && !quote.error) { event.preventDefault(); setPaying(true); }
       if (event.key === 'F8') { event.preventDefault(); holdBill(); }
     }
     window.addEventListener('keydown', onKey);
@@ -459,7 +496,7 @@ export default function Pos() {
     : activeShelf === 'all' ? catalog.products
       : catalog.products.filter((product) => product.category_id === activeShelf);
   const inCart = Object.fromEntries(cart.map((line) => [line.product.id, line.quantity]));
-  const canPay = cart.length > 0 && q && !quote.error && q.items.length === cart.length;
+  const canPay = !pendingSale && cart.length > 0 && q && !quote.error && q.items.length === cart.length;
 
   return (
     <div className={`pos-grid shows-${view}${cart.length ? '' : ' is-empty'}`}>
@@ -504,6 +541,12 @@ export default function Pos() {
               <small>Unpaid order · since {clock(openOrder.createdAt)}{openOrder.createdBy ? ` · opened by ${openOrder.createdBy}` : ''}</small>
             </span>
             <button type="button" className="text-button" disabled={savingOrder} onClick={() => saveOrder()}>Save and close</button>
+          </div>
+        )}
+        {pendingSale && !paying && (
+          <div className="pos-notice is-warning is-pending" role="status">
+            <span>Unconfirmed payment of {formatMoney(pendingSale.payments.reduce((sum, payment) => sum + payment.amount, 0))}. Retry to recover the receipt before starting another sale.</span>
+            <button type="button" className="secondary-button" onClick={() => submitSale(pendingSale).catch(() => {})}>Retry payment</button>
           </div>
         )}
         {notice && (

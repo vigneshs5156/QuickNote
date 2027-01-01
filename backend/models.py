@@ -236,6 +236,7 @@ class BillDraft(BaseModel):
 
 
 class BillCreate(BillDraft):
+    idempotency_key: Optional[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = None
     payments: List[PaymentIn] = Field(min_length=1, max_length=3)
     # Paying an open order: it is deleted with the bill saved, if nobody changed it since `open_order_version`.
     open_order_id: Optional[int] = None

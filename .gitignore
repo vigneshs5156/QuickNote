@@ -30,6 +30,7 @@ wheels/
 .installed.cfg
 *.egg
 .env
+gha-creds-*.json
 .venv
 venv/
 ENV/

@@ -23,7 +23,7 @@ from services.mailer import send_email
 from services.password_reset import (
     SENT, check_code, codes_per_account, codes_per_address, email_body, new_code, resets_per_address,
 )
-from services.subscriptions import REMIND_DAYS, apply_payment, end_of_day_in_india, price, standing
+from services.subscriptions import REMIND_DAYS, apply_payment, end_of_day_in_india, lock_subscription, price, standing
 from services.security import (
     admin_audit, authenticate_admin, clear_login_failures, create_admin_session, current_admin, current_token,
     end_admin_session, end_store_sessions, end_user_sessions, hash_password, login_locked_for, record_login_failure,
@@ -281,6 +281,7 @@ def record_payment(store_id: int, payload: RecordPayment, admin: PlatformAdmin =
     plan = db.get(Plan, payload.plan_id)
     if plan is None:
         raise HTTPException(status_code=400, detail="No such plan.")
+    store = lock_subscription(db, store.id)
     payment = SubscriptionPayment(store_id=store.id, plan=plan, billing_period=payload.billing_period, amount=payload.amount,
                                   method=payload.method, reference=payload.reference, note=payload.note, recorded_by_id=admin.id)
     db.add(payment)
@@ -303,6 +304,7 @@ def set_plan(store_id: int, payload: SetPlan, admin: PlatformAdmin = Depends(cur
     until = end_of_day_in_india(payload.active_until)
     if until <= datetime.now(timezone.utc):
         raise HTTPException(status_code=400, detail="Choose a date from today on.")
+    store = lock_subscription(db, store.id)
     before = standing(db, store)
     store.plan, store.paid_until = plan, until
     admin_audit(db, admin, "plan.set", store_id=store.id, plan=plan.name, until=payload.active_until.isoformat(),

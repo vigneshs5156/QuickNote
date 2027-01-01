@@ -1,5 +1,6 @@
 """Pricing, GST, payments and stock for bills. The server prices every bill itself."""
 
+import hashlib
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -111,6 +112,17 @@ def price_draft(db: Session, draft: BillDraft, user: User) -> tuple[list[PricedL
 
 
 def create_bill(db: Session, payload: BillCreate, user: User) -> Bill:
+    # Serialize submissions within a store before reading the cart or allocating a bill number.
+    _lock_store(db)
+    request_hash = None
+    if payload.idempotency_key:
+        request_hash = hashlib.sha256(payload.model_dump_json(exclude={"idempotency_key"}).encode()).hexdigest()
+        existing = db.scalar(select(Bill).where(Bill.idempotency_key == payload.idempotency_key))
+        if existing is not None:
+            if existing.request_hash != request_hash or existing.cashier_id != user.id:
+                raise HTTPException(status_code=409, detail="This payment attempt belongs to a different bill. Check your bills before retrying.")
+            db.commit()
+            return existing
     lines, quote = price_draft(db, payload, user)
 
     payments = [payment for payment in payload.payments if payment.amount > 0 or len(payload.payments) == 1]
@@ -157,6 +169,7 @@ def create_bill(db: Session, payload: BillCreate, user: User) -> Bill:
     year = fiscal_year()
     invoice_no = invoice_number(get_settings(db).invoice_prefix, year, take_document_number(db, "invoice", year))
     bill = Bill(
+        idempotency_key=payload.idempotency_key, request_hash=request_hash,
         number=number, invoice_no=invoice_no, cashier_id=user.id, customer=customer, subtotal=quote.subtotal,
         discount=quote.discount, round_off=quote.round_off, total=quote.total, tax_total=quote.tax_total,
         cash_tendered=payload.cash_tendered if cash else None, change_due=change,
@@ -255,8 +268,7 @@ def bill_out(bill: Bill, show_cost: bool) -> BillOut:
 # ── Returns (credit notes) ──────────────────────────────────────────────────
 
 def _lock_store(db: Session) -> None:
-    """Take the store row's lock for the rest of the transaction, so two returns against the same bill (or two
-    credit notes) are handled one after the other."""
+    """Serialize bills and credit notes within the store for the rest of the transaction."""
     store_id = store_id_of(db)
     db.execute(update(Store).where(Store.id == store_id).values(next_bill_number=Store.next_bill_number))
 

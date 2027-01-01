@@ -170,7 +170,15 @@ docker build -t quicknote .
 docker run -d -p 8000:8000 -v quicknote-data:/data --env-file backend/.env quicknote
 ```
 
-**On a platform** (Render, Railway, Fly.io and similar): deploy the Dockerfile and attach a managed PostgreSQL database. Set `DATABASE_URL` to its connection string; `postgres://` URLs are accepted. The app listens on `$PORT` when the platform sets it.
+**On a platform** (Cloud Run, Render, Railway, Fly.io and similar): deploy the Dockerfile and attach a managed PostgreSQL database. Set `DATABASE_URL` to its connection string; `postgres://` URLs are accepted. The app listens on `$PORT` when the platform sets it.
+
+For Cloud Run, connect Cloud SQL PostgreSQL and provide the connection URL through Secret Manager. For an attached Cloud SQL instance, the URL can use its Unix socket, for example `postgresql+psycopg://USER:URL_ENCODED_PASSWORD@/quicknote?host=/cloudsql/PROJECT:REGION:INSTANCE`. Cloud Run startup rejects SQLite so billing records cannot accidentally be stored on the temporary container filesystem. Use an HTTP startup probe on `/api/health` and instance-based billing so password-reset email tasks have CPU time after the HTTP response. Keep the service at one instance until login, signup, voice and export rate limits use shared storage. Use HTTPS, configure `APP_ENV=production`, and supply all SMTP settings and API keys through environment variables or Secret Manager. Verify both the PostgreSQL and Docker CI jobs before deploying a new image.
+
+### Automatic production deployment
+
+The GitHub Actions workflow `.github/workflows/ci.yml` runs SQLite and PostgreSQL tests, frontend lint and build, and the Docker build for each push and pull request. A successful push to `main` publishes that Docker image to `asia-south1-docker.pkg.dev/quicknote-production/quicknote-repo/quicknote` using the commit SHA, deploys its digest to the existing `quicknote` Cloud Run service, and verifies `/api/health`. Deployments are serialized and superseded main commits skip publishing. Cloud Run retains its configured environment, Secret Manager bindings, service identity, and Cloud SQL connection when the image changes.
+
+GitHub authenticates through the `quicknote-github` workload identity pool and `github-main` provider, using the `quicknote-deployer` service account. It has Artifact Registry Writer on `quicknote-repo`, Cloud Run Developer on `quicknote`, and Service Account User on the runtime service account. Federation is restricted to this repository's main-branch push workflow using numeric repository and owner IDs. No service account key or application credentials are stored in GitHub. If a deployment fails, inspect the GitHub Actions run and the Cloud Run revision logs. Previous revisions are available in Cloud Run for rollback; database migrations must remain compatible with any revision used for rollback.
 
 Before going live:
 
@@ -193,14 +201,31 @@ Before going live:
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | | Voice entry (tried first) |
 | `GROQ_API_KEY`, `GROQ_AUDIO_MODEL` | | Voice entry fallback (Whisper) |
 | `COMPANY_NAME`, `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `COMPANY_ADDRESS`, `LEGAL_JURISDICTION` | | Shown on the terms, privacy and refund pages and in Settings |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | | Email for password reset codes. Without `SMTP_HOST` the code is only written to the server log, so set it on a live server |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | | Email for password reset codes. Use authenticated SMTP with TLS (587/starttls or 465/ssl). Without `SMTP_HOST`, email delivery is disabled in production. |
+| `APP_ENV` | development | Set to `production` on hosted deployments. Cloud Run is also detected automatically, and recovery codes are never logged in production. |
 | `SENTRY_DSN` | | Sends server errors to Sentry (needs `sentry-sdk`, in requirements.txt) |
 | `CSP` | on | `off` drops the Content-Security-Policy header |
 | `BACKUP_KEEP_DAYS` | `14` | Docker `backup` service: days of nightly dumps to keep in `./backups` |
 
+### Gmail or Google Workspace email
+
+Enable 2-Step Verification on the sender account and create an [App Password](https://support.google.com/accounts/answer/185833) if the account policy allows it. Configure these settings in Cloud Run, using Secret Manager for the App Password.
+
+```dotenv
+APP_ENV=production
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_USERNAME=your-sender@example.com
+SMTP_FROM=QuickNote <your-sender@example.com>
+# SMTP_PASSWORD is supplied by Secret Manager
+```
+
+After deployment, set a recovery email on a test store owner and use **Forgot password?** on the sign-in page. Confirm that the email arrives, the code can reset the password, and the account can sign in with the new password.
+
 ### Database changes
 
-The schema is managed with [Alembic](https://alembic.sqlalchemy.org/). The app applies any pending migrations when it starts. A database made before migrations existed is recognised and brought up to date. After changing `tables.py`, write a migration and check it:
+The schema is managed with [Alembic](https://alembic.sqlalchemy.org/). The app applies any pending migrations when it starts. PostgreSQL migrations acquire a transaction-scoped advisory lock to serialize schema upgrades across instances. A database made before migrations existed is recognised and brought up to date. After changing `tables.py`, write a migration and check it:
 
 ```bash
 cd backend

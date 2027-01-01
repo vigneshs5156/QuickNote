@@ -12,7 +12,7 @@ from models import CheckoutOut, CheckoutRequest, PaymentConfirmation, PlanOut, S
 from services import razorpay
 from services.catalog import get_settings
 from services.security import audit, require_role
-from services.subscriptions import GRACE_DAYS, PERIOD_DAYS, apply_payment, price, standing
+from services.subscriptions import GRACE_DAYS, PERIOD_DAYS, apply_payment, lock_subscription, price, standing
 from tables import AuditLog, Plan, Product, Store, SubscriptionPayment, User
 from tenancy import all_stores, store_id_of
 
@@ -94,21 +94,26 @@ def confirm_payment(payload: PaymentConfirmation, owner: User = Depends(require_
         raise HTTPException(status_code=404, detail="No such payment.")
     if not razorpay.payment_signature_valid(payload.razorpay_order_id, payload.razorpay_payment_id, payload.razorpay_signature):
         raise HTTPException(status_code=400, detail="The payment could not be verified. If money was taken, contact support.")
+    store = lock_subscription(db, payment.store_id)
+    db.refresh(payment)
     if payment.status != "paid":
         payment.provider_payment_id = payload.razorpay_payment_id
-        apply_payment(db, db.get(Store, payment.store_id), payment)
+        apply_payment(db, store, payment)
         audit(db, owner, "subscription.paid", plan=payment.plan.name, period=payment.billing_period, total=payment.amount)
-        db.commit()
+    db.commit()
     return _subscription(db)
 
 
-@router.post("/payments/razorpay/webhook", include_in_schema=False)
-async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(default=""), db: Session = Depends(get_db)):
-    """Razorpay tells us about captured payments, so one counts even if the owner closed the browser."""
+async def _verified_webhook(request: Request, x_razorpay_signature: str = Header(default="")) -> dict:
     body = await request.body()
     if not razorpay.webhook_signature_valid(body, x_razorpay_signature):
         raise HTTPException(status_code=400, detail="Bad signature.")
-    event = json.loads(body)
+    return json.loads(body)
+
+
+@router.post("/payments/razorpay/webhook", include_in_schema=False)
+def razorpay_webhook(event: dict = Depends(_verified_webhook), db: Session = Depends(get_db)):
+    """Razorpay tells us about captured payments, so one counts even if the owner closed the browser."""
     entity = event.get("payload", {}).get("payment", {}).get("entity", {})
     order_id = entity.get("order_id")
     if event.get("event") not in ("payment.captured", "order.paid") or not order_id:
@@ -117,14 +122,17 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
         payment = db.scalar(select(SubscriptionPayment).where(SubscriptionPayment.provider_order_id == order_id))
         if payment is None:
             return {"status": "unknown order"}
+        store = lock_subscription(db, payment.store_id)
+        db.refresh(payment)
         if payment.status != "paid":
             if entity.get("amount") != payment.amount:
                 logger.error("Razorpay webhook: order %s paid %s, expected %s", order_id, entity.get("amount"), payment.amount)
+                db.rollback()
                 return {"status": "amount mismatch"}
             payment.provider_payment_id = entity.get("id")
-            apply_payment(db, db.get(Store, payment.store_id), payment)
+            apply_payment(db, store, payment)
             db.add(AuditLog(store_id=payment.store_id, action="subscription.paid", detail=json.dumps(
                 {"plan": payment.plan.name, "period": payment.billing_period, "total": payment.amount, "via": "Razorpay"})))
-            db.commit()
             logger.info("Payment for store %s confirmed by webhook (order %s)", payment.store_id, order_id)
+        db.commit()
     return {"status": "ok"}

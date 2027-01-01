@@ -1,0 +1,265 @@
+/* Phone layout (under 720px): bottom tab bar, one-thing-at-a-time billing, bottom sheets and card lists.
+ * Loaded last, so it can adjust index.css, admin.css and app.css. Wider screens only use the rules above the query. */
+
+.tab-bar, .pos-views, .pos-action-bar, .notice-dismiss, .cart-empty-action { display: none; }
+.getting-started-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch-size);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.getting-started-toggle svg { color: var(--text-muted); transition: transform .15s; }
+.getting-started-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.getting-started-progress { display: block; width: 100%; height: 6px; overflow: hidden; border: 0; border-radius: 999px; background: var(--primary-light); appearance: none; }
+.getting-started-progress::-webkit-progress-bar { background: var(--primary-light); }
+.getting-started-progress::-webkit-progress-value { border-radius: 999px; background: var(--primary); }
+.getting-started-progress::-moz-progress-bar { border-radius: 999px; background: var(--primary); }
+
+@media (max-width: 719px) {
+  :root {
+    --tab-bar: calc(60px + env(safe-area-inset-bottom));
+    --action-bar: 72px;
+  }
+  body { -webkit-tap-highlight-color: transparent; }
+  kbd { display: none; }
+  /* iOS zooms the page when a field with smaller text is focused. */
+  input:not([type="checkbox"]), select, textarea, .select { font-size: 16px !important; }
+
+  /* ── Header: the store and who is signed in. It scrolls away; the tab bar stays. */
+  .site-header.has-tab-bar { position: static; }
+  .has-tab-bar .app-nav, .has-tab-bar .user-chip .header-button { display: none; }
+  .has-tab-bar .app-header { flex-wrap: nowrap; min-height: 56px; }
+  .has-tab-bar .brand { min-width: 0; font-size: 17px; }
+  .has-tab-bar .user-chip { flex: none; }
+  .has-tab-bar .user-chip > span { display: block; max-width: 130px; }
+  .has-tab-bar .user-chip strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ── Tab bar */
+  .tab-bar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    height: var(--tab-bar);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: 0 -4px 16px rgb(31 41 55 / 6%);
+  }
+  .tab-bar a, .tab-bar button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .tab-bar :focus-visible { outline-offset: -3px; }
+  .tab-icon { display: grid; place-items: center; width: 52px; height: 28px; border-radius: 999px; transition: background .15s; }
+  .tab-bar [aria-current="page"], .tab-bar .is-current { color: var(--primary-pressed); font-weight: 700; }
+  .tab-bar [aria-current="page"] .tab-icon, .tab-bar .is-current .tab-icon { background: var(--primary-light); }
+
+  /* ── More */
+  .more-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .more-grid a {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 14px 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--card-radius);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .more-grid a:active { background: var(--surface-hover); }
+  .more-grid a[aria-current="page"] { border-color: var(--primary-action); background: var(--surface-hover); }
+  .more-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--primary-light); color: var(--primary-pressed); }
+  .more-account { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+  .more-account span { min-width: 0; overflow-wrap: anywhere; }
+  .more-account small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 13px; }
+
+  /* ── Pages */
+  .workspace.pos-workspace, .workspace.admin-workspace { padding: 16px 16px 32px; }
+  .has-tab-bar ~ .workspace { padding-bottom: calc(var(--tab-bar) + 24px); }
+  .page-heading h1 { font-size: 24px; }
+  .page-heading p { margin-top: 4px; font-size: 14px; }
+  .admin-title-row { gap: 12px; margin-bottom: 16px; }
+  .admin-actions { width: 100%; }
+  .admin-actions > button { flex: 1 1 calc(50% - 4px); }
+  .admin-actions > .updated-at { flex-basis: 100%; }
+  .admin-stack { gap: 16px; }
+  .admin-card + .admin-card { margin-top: 16px; }
+  .admin-stack > .admin-card + .admin-card { margin-top: 0; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi-card { padding: 14px; }
+  .kpi-value { overflow-wrap: anywhere; }
+  .admin-search, .bills-filters { width: 100%; }
+  .bills-filters .select { flex: 1; }
+  .getting-started { padding: 2px 14px 12px; }
+
+  /* Periods scroll sideways in one row instead of wrapping into two. */
+  .admin-toolbar { min-width: 0; }
+  .period-picker { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .period-picker button { flex: none; }
+  .date-range { width: 100%; }
+  .date-range label { flex: 1; min-width: 0; }
+  .date-range input { width: 100%; }
+
+  /* ── Lists: each table row is a card, its first cell the title and the rest labelled. */
+  .stack-table, .stack-table tbody { display: block; }
+  .stack-table thead { display: none; }
+  .data-table:not(.stack-table, .cart-table) :is(th, td) { padding-inline: 6px; }
+  .stack-table tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 12px; padding: 14px 0; border-top: 1px solid var(--border); }
+  .stack-table tbody tr:hover { background: transparent; }
+  .stack-table td, .stack-table .num { display: block; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .stack-table td[data-label]:not(:first-child)::before { display: block; margin-bottom: 2px; color: var(--text-muted); content: attr(data-label); font-size: 12px; font-weight: 500; }
+  .stack-table td:empty { display: none; }
+  .stack-table td:first-child { grid-column: 1 / -1; font-size: 15px; font-weight: 600; }
+  .stack-table td:first-child > .link-button { padding: 0; }
+  .table-scroll:first-child > .stack-table tr:first-child { padding-top: 0; border-top: 0; }
+  .stack-table td.product-cell { display: flex; }
+  .stack-table .row-actions { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 4px; margin-left: -8px; }
+  .stack-table .row-actions .text-button { display: inline-flex; align-items: center; }
+  .stack-table .audit-detail { grid-column: 1 / -1; }
+  .stack-table td > .badge:only-child { margin-left: 0; }
+
+  /* ── Dialogs rise from the bottom, where the thumb is. */
+  .app-dialog, .app-dialog.is-wide {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 24px);
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+  .app-dialog[open] { animation: sheet-up .2s ease-out; }
+  .dialog-header { padding: 10px 10px 10px 16px; }
+  .dialog-body { padding: 16px; }
+  .app-dialog > :last-child { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .dialog-footer .primary-button, .dialog-footer .secondary-button { flex: 1 1 auto; min-height: 48px; }
+  .dialog-footer .dialog-spacer { display: none; }
+  .quick-cash .secondary-button { min-height: 48px; }
+
+  /* ── Billing: Products or Bill, one at a time. */
+  .pos-grid { gap: 12px; }
+  .pos-views { display: grid; grid-template-columns: 1fr 1fr; }
+  .pos-views button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; font-size: 14px; }
+  .pos-views .tab-count { border-radius: 999px; background: var(--primary-action); color: var(--text-on-primary); font-size: 12px; }
+  .shows-products .cart-card, .shows-products .pos-side,
+  .shows-bill .shelf-card, .shows-bill .voice-card { display: none; }
+  .has-tab-bar ~ .pos-workspace { padding-bottom: calc(var(--tab-bar) + var(--action-bar) + 16px); }
+
+  .pos-search { position: sticky; top: 0; z-index: 4; margin-inline: -16px; padding: 8px 16px; background: var(--background); }
+  .pos-search-box { min-height: 50px; border-width: 1px; border-color: var(--control-border); border-radius: var(--card-radius); box-shadow: var(--shadow); }
+  .pos-results { inset: calc(100% - 4px) 16px auto; max-height: 50vh; }
+  .pos-main > .voice-card { order: 1; }
+  .pos-main > .shelf-card { order: 2; }
+  .voice-card { border-inline-start: 1px solid var(--border); }
+  .voice-toggle { min-height: 50px; }
+
+  /* The page scrolls, not a box inside it; search and groups stay in view. */
+  .shelf-card { padding: 0; border: 0; background: transparent; box-shadow: none; }
+  .shelf-head { position: sticky; top: 66px; z-index: 3; display: block; margin: 0 -16px 4px; padding: 2px 16px 8px; background: var(--background); }
+  .shelf-head h2 { display: none; }
+  .shelf-tabs { margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
+  .shelf-tabs button { min-height: 40px; }
+  .product-shelf { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; max-height: none; padding: 8px 0 0; overflow: visible; }
+  .product-tile { padding: 6px 6px 10px; touch-action: manipulation; }
+  .product-tile:hover { transform: none; }
+  .tile-name, .tile-price { padding-inline: 2px; }
+  .tile-flag { bottom: 4px; left: 4px; padding-inline: 6px; font-size: 10px; }
+  .tile-add-icon { width: 44px; height: 44px; margin-top: 0; }
+  .product-tile.is-add { grid-template-rows: auto auto; }
+
+  /* Bill */
+  .cart-empty { padding: 28px 16px; }
+  .cart-empty-action { display: inline-flex; margin-top: 8px; }
+  .qty-control .icon-button { width: 44px; height: 44px; }
+  .qty-control input { width: 56px; min-height: 44px; }
+  .totals-card .pay-button, .totals-card .grand-total { display: none; } /* both are in the bar below */
+  .segmented.mini button { min-width: 40px; min-height: 36px; }
+  .discount-input input { min-height: 42px; }
+  .totals-list { gap: 10px 12px; font-size: 15px; }
+  .pos-secondary-actions, .pos-secondary-actions.is-two { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pos-secondary-actions .secondary-button { flex: 1 1 0; min-height: 46px; }
+  .order-name-form { grid-template-columns: 1fr 1fr; }
+  .order-name-form .field { grid-column: 1 / -1; }
+  .order-banner .text-button { flex: none; }
+  .order-banner small { display: block; margin-top: 2px; }
+  /* Nothing on the bill yet: leave out the zeros and the buttons that can't be used. */
+  .is-empty .totals-head, .is-empty .totals-list,
+  .is-empty .pos-secondary-actions .secondary-button:disabled { display: none; }
+  .is-empty .pos-secondary-actions:not(:has(button:enabled)) { display: none; }
+  .is-empty .customer-fields { padding-top: 0; border-top: 0; }
+
+  /* Messages float over the page, so they're seen wherever it is scrolled. */
+  .pos-notice:not(.is-pending) {
+    position: fixed;
+    inset: auto 12px calc(var(--tab-bar) + 12px);
+    z-index: 15;
+    flex-wrap: nowrap;
+    padding: 6px 6px 6px 14px;
+    border: 1px solid currentColor;
+    border-radius: var(--card-radius);
+    box-shadow: 0 8px 24px rgb(31 41 55 / 20%);
+  }
+  .pos-grid:has(.pos-action-bar) .pos-notice:not(.is-pending) { bottom: calc(var(--tab-bar) + var(--action-bar) + 8px); }
+  .pos-notice > span:first-child { flex: 1; }
+  .notice-dismiss { display: grid; flex: none; color: inherit; }
+
+  .pos-action-bar {
+    position: fixed;
+    inset: auto 0 var(--tab-bar);
+    z-index: 14;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: var(--action-bar);
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .pos-bar-button {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 54px;
+    padding: 6px 16px;
+    border: 0;
+    border-radius: var(--card-radius);
+    background: var(--primary-action);
+    color: var(--text-on-primary);
+    text-align: left;
+  }
+  .pos-bar-button:active { background: var(--primary-pressed); }
+  .pos-bar-button.is-quiet { border: 1px solid var(--control-border); background: var(--surface); color: var(--text-primary); }
+  .pos-bar-next { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; }
+  .pos-action-bar small { display: block; font-size: 12px; font-weight: 500; }
+  .pos-action-bar strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .pos-bar-total { padding-left: 4px; }
+  .pos-bar-total small { color: var(--text-muted); }
+  .pos-bar-total strong { font-size: 22px; letter-spacing: -.02em; }
+  .pos-action-bar .primary-button { flex: 1; max-width: 220px; min-height: 54px; border-radius: var(--card-radius); font-size: 16px; }
+}
+
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .app-dialog[open] { animation: none; }
+  .tab-icon, .getting-started-toggle svg { transition: none; }
+}
+@media print { .tab-bar, .pos-action-bar { display: none; } }

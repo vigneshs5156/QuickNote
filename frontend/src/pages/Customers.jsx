@@ -51,18 +51,18 @@ export default function Customers() {
         {error && <p className="form-message is-error" role="alert">{error.message}</p>}
         {customers.length ? (
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table stack-table">
               <thead><tr><th scope="col">Phone</th><th scope="col">Name</th><th scope="col" className="num">Visits</th><th scope="col" className="num">Total spent</th><th scope="col" className="num">Average bill</th><th scope="col">Last visit</th><th scope="col" className="num">Khata</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
               <tbody>
                 {customers.map((c) => (
                   <tr key={c.id}>
-                    <td><a className="link-button" href={`#/bills`} onClick={() => sessionStorage.setItem('quicknote-bill-search', c.phone)}>{c.phone}</a></td>
-                    <td>{c.name || '—'}</td>
-                    <td className="num">{c.visits}</td>
-                    <td className="num">{formatMoney(c.total_spent)}</td>
-                    <td className="num">{c.visits ? formatMoney(Math.round(c.total_spent / c.visits)) : '—'}</td>
-                    <td className="nowrap">{c.last_visit ? formatDateTime(c.last_visit) : '—'}</td>
-                    <td className="num">
+                    <td data-label="Phone"><a className="link-button" href={`#/bills`} onClick={() => sessionStorage.setItem('quicknote-bill-search', c.phone)}>{c.phone}</a></td>
+                    <td data-label="Name">{c.name || '—'}</td>
+                    <td data-label="Visits" className="num">{c.visits}</td>
+                    <td data-label="Total spent" className="num">{formatMoney(c.total_spent)}</td>
+                    <td data-label="Average bill" className="num">{c.visits ? formatMoney(Math.round(c.total_spent / c.visits)) : '—'}</td>
+                    <td data-label="Last visit" className="nowrap">{c.last_visit ? formatDateTime(c.last_visit) : '—'}</td>
+                    <td data-label="Khata" className="num">
                       {c.balance ? <strong className={c.balance > 0 ? 'is-loss' : ''}>{formatMoney(c.balance)}</strong> : '—'}
                       {c.credit_limit !== null && <small className="line-meta">limit {formatMoney(c.credit_limit)}</small>}
                     </td>

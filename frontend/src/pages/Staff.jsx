@@ -30,15 +30,15 @@ export default function Staff() {
       </div>
       <section className="admin-card">
         <div className="table-scroll">
-          <table className="data-table">
+          <table className="data-table stack-table">
             <thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col"><span className="visually-hidden">Edit</span></th></tr></thead>
             <tbody>
               {(data || []).map((user) => (
                 <tr key={user.id} className={user.active ? '' : 'is-void-row'}>
-                  <td><span className="item-name">{user.full_name}{user.id === me.id && ' (you)'}</span></td>
-                  <td>{user.username}</td>
-                  <td>{roleLabel[user.role]}</td>
-                  <td>{user.active ? <span className="badge is-success">Active</span> : <span className="badge">Disabled</span>}</td>
+                  <td data-label="Name"><span className="item-name">{user.full_name}{user.id === me.id && ' (you)'}</span></td>
+                  <td data-label="Username">{user.username}</td>
+                  <td data-label="Role">{roleLabel[user.role]}</td>
+                  <td data-label="Status">{user.active ? <span className="badge is-success">Active</span> : <span className="badge">Disabled</span>}</td>
                   <td className="row-actions"><button type="button" className="text-button" onClick={() => setEditing(user)}>Edit</button></td>
                 </tr>
               ))}

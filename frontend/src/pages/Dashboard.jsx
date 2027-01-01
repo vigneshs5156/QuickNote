@@ -77,7 +77,7 @@ function BreakdownCard({ title, subtitle, rows, total, label = (row) => row.name
     <section className="admin-card">
       <div className="admin-card-heading"><div><h2>{title}</h2><p>{subtitle}</p></div></div>
       {rows.length ? (
-        <table className="data-table">
+        <div className="table-scroll"><table className="data-table">
           <thead><tr><th scope="col">Name</th><th scope="col" className="num">Bills</th><th scope="col" className="num">Sales</th>{showProfit && <th scope="col" className="num">Profit</th>}<th scope="col" className="num">Share</th></tr></thead>
           <tbody>
             {rows.map((row) => (
@@ -90,7 +90,7 @@ function BreakdownCard({ title, subtitle, rows, total, label = (row) => row.name
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       ) : <p className="admin-empty">No sales in this period.</p>}
     </section>
   );
@@ -256,7 +256,7 @@ export default function Dashboard() {
               <section className="admin-card">
                 <div className="admin-card-heading"><div><h2>GST summary</h2><p>Output tax by rate, split into CGST and SGST.</p></div></div>
                 {report.gst.length ? (
-                  <table className="data-table">
+                  <div className="table-scroll"><table className="data-table">
                     <thead><tr><th scope="col">Rate</th><th scope="col" className="num">Taxable value</th><th scope="col" className="num">CGST</th><th scope="col" className="num">SGST</th></tr></thead>
                     <tbody>
                       {report.gst.map((row) => (
@@ -264,7 +264,7 @@ export default function Dashboard() {
                       ))}
                     </tbody>
                     <tfoot><tr><th scope="row">Total</th><td className="num">{formatMoney(report.gst.reduce((s, r) => s + r.taxable, 0))}</td><td className="num" colSpan={2}>{formatMoney(report.kpis.tax)} GST</td></tr></tfoot>
-                  </table>
+                  </table></div>
                 ) : <p className="admin-empty">No sales in this period.</p>}
               </section>
             </div>

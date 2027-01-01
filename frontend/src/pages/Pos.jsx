@@ -18,6 +18,9 @@ const EMPTY_CUSTOMER = { phone: '', name: '' };
 
 const usesTouchInput = () => window.matchMedia('(pointer: coarse)').matches;
 
+/** The bill being made, kept while the cashier looks at another page (in memory only: a reload starts afresh). */
+let draft = null;
+
 const readHeld = () => {
   try { return JSON.parse(localStorage.getItem(HELD_KEY)) || []; } catch { return []; }
 };
@@ -52,9 +55,11 @@ export default function Pos() {
   const { settings, user } = useApp();
   const canEditProducts = hasRole(user, 'manager');
   const [newProduct, setNewProduct] = useState(null); // null | { name?, barcode? } pre-fill for the add dialog
-  const [cart, setCart] = useState([]);
-  const [discount, setDiscount] = useState(EMPTY_DISCOUNT);
-  const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
+  const [restored] = useState(() => (draft?.userId === user.id ? draft : null));
+  const [cart, setCart] = useState(restored?.cart || []);
+  const [discount, setDiscount] = useState(restored?.discount || EMPTY_DISCOUNT);
+  const [customer, setCustomer] = useState(restored?.customer || EMPTY_CUSTOMER);
+  const [view, setView] = useState('products'); // phones show one at a time: 'products' | 'bill'
   const [quote, setQuote] = useState({ data: null, error: '' });
   const [entry, setEntry] = useState('');
   const [results, setResults] = useState([]);
@@ -67,7 +72,7 @@ export default function Pos() {
   const [showHeld, setShowHeld] = useState(false);
   const [orders, setOrders] = useState([]); // unpaid orders on the server, from every device in the store
   const [showOrders, setShowOrders] = useState(false);
-  const [openOrder, setOpenOrder] = useState(null); // the unpaid order in the cart: { id, label, version, base, ... }
+  const [openOrder, setOpenOrder] = useState(restored?.openOrder || null); // the unpaid order in the cart: { id, label, version, base, ... }
   const [naming, setNaming] = useState(null); // label being typed for a new order, or null
   const [savingOrder, setSavingOrder] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -82,6 +87,13 @@ export default function Pos() {
   const [autoPrint, setAutoPrint] = useState(() => localStorage.getItem(AUTOPRINT_KEY) === '1');
   const searchRef = useRef(null);
   const quoteRequest = useRef(0);
+
+  useEffect(() => { draft = { userId: user.id, cart, discount, customer, openOrder }; }, [user.id, cart, discount, customer, openOrder]);
+
+  const showView = useCallback((next) => {
+    setView(next);
+    if (window.matchMedia('(max-width: 719px)').matches) window.scrollTo(0, 0);
+  }, []);
 
   const focusSearch = useCallback(() => setTimeout(() => {
     if (usesTouchInput()) {
@@ -245,6 +257,7 @@ export default function Pos() {
     setNotice(null);
     setOpenOrder(null);
     setNaming(null);
+    showView('products');
     focusSearch();
   }
 
@@ -318,6 +331,7 @@ export default function Pos() {
         base: Object.fromEntries(lines.map((line) => [line.product.id, line.quantity])),
       });
       setShowOrders(false);
+      showView('bill');
       setNaming(null);
       setSaleError('');
       setNotice(missing.length ? { tone: 'warning', text: `Not for sale any more, left out: ${missing.join(', ')}.` } : null);
@@ -448,7 +462,13 @@ export default function Pos() {
   const canPay = cart.length > 0 && q && !quote.error && q.items.length === cart.length;
 
   return (
-    <div className="pos-grid">
+    <div className={`pos-grid shows-${view}${cart.length ? '' : ' is-empty'}`}>
+      <div className="segmented pos-views" role="group" aria-label="Show">
+        <button type="button" aria-pressed={view === 'products'} onClick={() => showView('products')}><Icon name="tag" size={17} /> Products</button>
+        <button type="button" aria-pressed={view === 'bill'} onClick={() => showView('bill')}>
+          <Icon name="receipt" size={17} /> Bill{cart.length > 0 && <span className="tab-count">{cart.length}</span>}
+        </button>
+      </div>
       <section className="pos-main" aria-label="Current bill">
         <form className="pos-search" onSubmit={submitEntry} role="search">
           <label className="search-box pos-search-box">
@@ -495,6 +515,7 @@ export default function Pos() {
               </button>
             )}
             {notice.add && !canEditProducts && <span> Ask a manager to add it.</span>}
+            <button type="button" className="icon-button notice-dismiss" aria-label="Dismiss" onClick={() => setNotice(null)}><Icon name="close" size={16} /></button>
           </div>
         )}
 
@@ -518,6 +539,7 @@ export default function Pos() {
               <span className="empty-icon"><Icon name="bag" size={22} /></span>
               <h2>New bill</h2>
               <p>Scan a barcode, type a product name, tap a product or use voice entry.</p>
+              <button type="button" className="primary-button cart-empty-action" onClick={() => showView('products')}><Icon name="plus" size={16} /> Add products</button>
             </div>
           )}
         </div>
@@ -681,6 +703,30 @@ export default function Pos() {
           <ShiftPanel onDialogChange={onShiftDialog} refreshKey={shiftRefresh} />
         </div>
       </aside>
+
+      {/* Phones: the total and the next step stay within thumb reach, above the tab bar. */}
+      {cart.length > 0 ? (
+        <div className="pos-action-bar">
+          {view === 'products' ? (
+            <button type="button" className="pos-bar-button" onClick={() => showView('bill')}>
+              <span><small>{formatQuantity(itemCount, 'pcs')} {itemCount === 1 ? 'item' : 'items'}</small><strong>{formatMoney(q?.total ?? 0)}</strong></span>
+              <span className="pos-bar-next">View bill <Icon name="arrow" size={18} /></span>
+            </button>
+          ) : (
+            <>
+              <span className="pos-bar-total"><small>Total</small><strong>{formatMoney(q?.total ?? 0)}</strong></span>
+              <button type="button" className="primary-button" disabled={!canPay || isTranscribing} onClick={() => setPaying(true)}>Take payment</button>
+            </>
+          )}
+        </div>
+      ) : view === 'products' && orders.length > 0 && (
+        <div className="pos-action-bar">
+          <button type="button" className="pos-bar-button is-quiet" onClick={() => { setNotice(null); setShowOrders(true); showView('bill'); }}>
+            <span><strong>{orders.length} open {orders.length === 1 ? 'order' : 'orders'}</strong></span>
+            <span className="pos-bar-next">View <Icon name="arrow" size={18} /></span>
+          </button>
+        </div>
+      )}
 
       <ProductDialog product={newProduct ? 'new' : null} initial={newProduct || undefined} categories={catalog.categories}
         onClose={() => { setNewProduct(null); focusSearch(); }}

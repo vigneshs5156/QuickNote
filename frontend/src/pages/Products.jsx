@@ -83,7 +83,7 @@ export default function Products() {
         </div>
         {products.loading && !products.data ? <p className="admin-empty" role="status">Loading products…</p> : items.length ? (
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table stack-table">
               <thead>
                 <tr>
                   <th scope="col">Product</th><th scope="col">Category</th><th scope="col" className="num">MRP</th><th scope="col" className="num">Price</th>
@@ -95,7 +95,7 @@ export default function Products() {
                   const m = margin(product.price, product.cost, product.gst_rate);
                   return (
                     <tr key={product.id} className={product.active ? '' : 'is-void-row'}>
-                      <td className="product-cell">
+                      <td data-label="Product" className="product-cell">
                         <ProductThumb product={product} size={40} />
                         <span>
                         <button type="button" className="link-button product-link" onClick={() => setEditing(product)}>{product.name}</button>
@@ -103,13 +103,13 @@ export default function Products() {
                         {product.barcode && <small className="line-meta">{product.barcode}</small>}
                         </span>
                       </td>
-                      <td>{product.category_name || '—'}</td>
-                      <td className="num">{product.mrp ? formatMoney(product.mrp) : '—'}</td>
-                      <td className="num">{formatMoney(product.price)}<small className="line-meta">/{product.unit}</small></td>
-                      <td className="num">{product.cost === null ? <span className="cost-flag">Not set</span> : formatMoney(product.cost)}</td>
-                      <td className={`num ${m !== null && m < 0 ? 'is-loss' : ''}`}>{m === null ? '—' : formatPercent(m)}</td>
-                      <td className="num">{product.gst_rate}%</td>
-                      <td className="num">
+                      <td data-label="Category">{product.category_name || '—'}</td>
+                      <td data-label="MRP" className="num">{product.mrp ? formatMoney(product.mrp) : '—'}</td>
+                      <td data-label="Price" className="num">{formatMoney(product.price)}<small className="line-meta">/{product.unit}</small></td>
+                      <td data-label="Cost" className="num">{product.cost === null ? <span className="cost-flag">Not set</span> : formatMoney(product.cost)}</td>
+                      <td data-label="Margin" className={`num ${m !== null && m < 0 ? 'is-loss' : ''}`}>{m === null ? '—' : formatPercent(m)}</td>
+                      <td data-label="GST" className="num">{product.gst_rate}%</td>
+                      <td data-label="Stock" className="num">
                         {product.track_stock ? formatQuantity(product.stock, product.unit) : <span className="muted">Not tracked</span>}
                         {product.low_stock && <span className="badge is-warning">Low</span>}
                       </td>

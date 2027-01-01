@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import GettingStarted from './components/GettingStarted';
 import Icon from './components/Icon';
+import MobileNav from './components/MobileNav';
 import { AppContext, hasRole } from './lib/appContext';
 import { roleLabel } from './lib/format';
 import { api, rememberedStore, session, setUnauthorizedHandler } from './services/api';
@@ -18,6 +19,7 @@ import Plan from './pages/Plan';
 import { formatDate } from './lib/format';
 import './admin.css';
 import './app.css';
+import './mobile.css';
 
 const PAGES = [
   { id: 'pos', label: 'Billing', icon: 'receipt', role: 'cashier', Component: Pos },
@@ -70,7 +72,10 @@ export default function App() {
   }, [loadSession]);
 
   useEffect(() => {
-    const onHashChange = () => setPageId(currentPageId());
+    const onHashChange = () => {
+      setPageId(currentPageId());
+      window.scrollTo(0, 0); // a new page starts at its top, not where the last one was scrolled to
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -102,7 +107,7 @@ export default function App() {
 
   return (
     <AppContext.Provider value={context}>
-      <header className="site-header">
+      <header className="site-header has-tab-bar">
         <div className="header-inner app-header">
           <a href="#/pos" className="brand"><span className="brand-mark"><Icon name="receipt" size={18} /></span><span className="brand-name">{settings.name}</span></a>
           <nav aria-label="Main" className="app-nav">
@@ -124,6 +129,7 @@ export default function App() {
       <main className={`workspace ${page.id === 'pos' ? 'pos-workspace' : 'admin-workspace'}`}>
         <Component key={page.id} />
       </main>
+      <MobileNav pages={allowed} pageId={page.id} user={user} onSignOut={signOut} />
     </AppContext.Provider>
   );
 }

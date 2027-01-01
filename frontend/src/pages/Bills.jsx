@@ -86,7 +86,7 @@ export default function Bills() {
         {error && <p className="form-message is-error" role="alert">{error.message}</p>}
         {loading && !data ? <p className="admin-empty" role="status">Loading bills…</p> : bills.length ? (
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table stack-table">
               <thead>
                 <tr>
                   <th scope="col">Bill</th><th scope="col">Time</th><th scope="col">Cashier</th><th scope="col">Customer</th>
@@ -97,17 +97,17 @@ export default function Bills() {
               <tbody>
                 {bills.map((bill) => (
                   <tr key={bill.id} className={bill.status === 'void' ? 'is-void-row' : ''}>
-                    <td><button type="button" className="link-button" onClick={() => setSelected(bill)}>#{bill.number}</button>{bill.status === 'void' && <span className="badge is-error">Cancelled</span>}
+                    <td data-label="Bill"><button type="button" className="link-button" onClick={() => setSelected(bill)}>#{bill.number}</button>{bill.status === 'void' && <span className="badge is-error">Cancelled</span>}
                       {bill.refunded > 0 && <span className="badge is-warning">{bill.refunded >= bill.total ? 'Returned' : 'Part returned'}</span>}
                       {bill.buyer_gstin && <span className="badge">B2B</span>}
                       {bill.invoice_no && <small className="line-meta">{bill.invoice_no}</small>}</td>
-                    <td className="nowrap">{formatDateTime(bill.created_at)}</td>
-                    <td>{bill.cashier_name}</td>
-                    <td>{bill.customer_phone ? [bill.customer_name, bill.customer_phone].filter(Boolean).join(' · ') : '—'}</td>
-                    <td className="num">{bill.items.length}</td>
-                    <td>{bill.payments.map((p) => paymentLabel[p.method]).join(' + ')}</td>
-                    <td className="num">{formatMoney(bill.total)}</td>
-                    {isManager && <td className="num">{bill.status === 'paid' ? formatMoney(bill.profit) : '—'}{bill.cost_missing && <span className="cost-flag" title="Some items have no cost price"> *</span>}</td>}
+                    <td data-label="Time" className="nowrap">{formatDateTime(bill.created_at)}</td>
+                    <td data-label="Cashier">{bill.cashier_name}</td>
+                    <td data-label="Customer">{bill.customer_phone ? [bill.customer_name, bill.customer_phone].filter(Boolean).join(' · ') : '—'}</td>
+                    <td data-label="Items" className="num">{bill.items.length}</td>
+                    <td data-label="Paid by">{bill.payments.map((p) => paymentLabel[p.method]).join(' + ')}</td>
+                    <td data-label="Total" className="num">{formatMoney(bill.total)}</td>
+                    {isManager && <td data-label="Profit" className="num">{bill.status === 'paid' ? formatMoney(bill.profit) : '—'}{bill.cost_missing && <span className="cost-flag" title="Some items have no cost price"> *</span>}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -131,18 +131,18 @@ function ReturnsCard({ range, onOpenBill, reloadKey }) {
       <div className="admin-card-heading"><div><h2>Returns</h2><p>{notes.length ? `${notes.length} credit ${notes.length === 1 ? 'note' : 'notes'} · ${formatMoney(total)} refunded` : 'Credit notes made in this period. Open a bill and choose Return items.'}</p></div></div>
       {notes.length > 0 && (
         <div className="table-scroll">
-          <table className="data-table">
+          <table className="data-table stack-table">
             <thead><tr><th scope="col">Credit note</th><th scope="col">Time</th><th scope="col">Against</th><th scope="col">By</th><th scope="col">Reason</th><th scope="col">Refund by</th><th scope="col" className="num">Refund</th></tr></thead>
             <tbody>
               {notes.map((note) => (
                 <tr key={note.id}>
-                  <td>{note.note_no}</td>
-                  <td className="nowrap">{formatDateTime(note.created_at)}</td>
-                  <td><button type="button" className="link-button" onClick={() => onOpenBill(note.bill_id)}>#{note.bill_number}</button></td>
-                  <td>{note.user_name}</td>
-                  <td>{note.reason}</td>
-                  <td>{paymentLabel[note.refund_method]}</td>
-                  <td className="num">{formatMoney(note.total)}</td>
+                  <td data-label="Credit note">{note.note_no}</td>
+                  <td data-label="Time" className="nowrap">{formatDateTime(note.created_at)}</td>
+                  <td data-label="Against"><button type="button" className="link-button" onClick={() => onOpenBill(note.bill_id)}>#{note.bill_number}</button></td>
+                  <td data-label="By">{note.user_name}</td>
+                  <td data-label="Reason">{note.reason}</td>
+                  <td data-label="Refund by">{paymentLabel[note.refund_method]}</td>
+                  <td data-label="Refund" className="num">{formatMoney(note.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -162,19 +162,19 @@ function ShiftsCard({ range }) {
       <div className="admin-card-heading"><div><h2>Cash drawer shifts</h2><p>{shifts.length ? `${shifts.length} ${shifts.length === 1 ? 'shift' : 'shifts'}${short ? ` · ${formatMoney(-short)} short in total` : ''}` : 'Cashiers open and close shifts from the billing screen.'}</p></div></div>
       {shifts.length > 0 && (
         <div className="table-scroll">
-          <table className="data-table">
+          <table className="data-table stack-table">
             <thead><tr><th scope="col">Cashier</th><th scope="col">Opened</th><th scope="col">Closed</th><th scope="col" className="num">Bills</th><th scope="col" className="num">Cash expected</th><th scope="col" className="num">Counted</th><th scope="col" className="num">Difference</th><th scope="col">Note</th></tr></thead>
             <tbody>
               {shifts.map((shift) => (
                 <tr key={shift.id}>
-                  <td>{shift.user_name}</td>
-                  <td className="nowrap">{formatDateTime(shift.opened_at)}</td>
-                  <td className="nowrap">{shift.closed_at ? formatDateTime(shift.closed_at) : <span className="badge is-success">Open</span>}</td>
-                  <td className="num">{shift.bills}</td>
-                  <td className="num">{formatMoney(shift.expected_cash)}</td>
-                  <td className="num">{shift.counted_cash === null ? '—' : formatMoney(shift.counted_cash)}</td>
-                  <td className="num">{shift.difference === null ? '—' : shift.difference === 0 ? 'Matches' : <span className={shift.difference < 0 ? 'is-loss' : ''}>{shift.difference < 0 ? '−' : '+'}{formatMoney(Math.abs(shift.difference))}</span>}</td>
-                  <td>{shift.note || ''}</td>
+                  <td data-label="Cashier">{shift.user_name}</td>
+                  <td data-label="Opened" className="nowrap">{formatDateTime(shift.opened_at)}</td>
+                  <td data-label="Closed" className="nowrap">{shift.closed_at ? formatDateTime(shift.closed_at) : <span className="badge is-success">Open</span>}</td>
+                  <td data-label="Bills" className="num">{shift.bills}</td>
+                  <td data-label="Cash expected" className="num">{formatMoney(shift.expected_cash)}</td>
+                  <td data-label="Counted" className="num">{shift.counted_cash === null ? '—' : formatMoney(shift.counted_cash)}</td>
+                  <td data-label="Difference" className="num">{shift.difference === null ? '—' : shift.difference === 0 ? 'Matches' : <span className={shift.difference < 0 ? 'is-loss' : ''}>{shift.difference < 0 ? '−' : '+'}{formatMoney(Math.abs(shift.difference))}</span>}</td>
+                  <td data-label="Note">{shift.note || ''}</td>
                 </tr>
               ))}
             </tbody>

@@ -8,6 +8,7 @@
   receipt: <><path d="M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2V3Z" /><path d="M9 9h6m-6 4h6" /></>,
   history: <><path d="M3 12a9 9 0 1 1 2 5.7M3 7v5h5m4-5v5l3 2" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
+  grid: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></>,
   arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
   check: <path d="m5 12 4 4L19 6" />,
   bag: <><path d="M5 8h14l2 12H3L5 8Z" /><path d="M9 10V6a3 3 0 0 1 6 0v4" /></>,

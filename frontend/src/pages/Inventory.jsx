@@ -49,15 +49,15 @@ export default function Inventory() {
           </div>
           {low.data?.items.length ? (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table stack-table">
                 <thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col" className="num">In stock</th><th scope="col" className="num">Reorder at</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
                 <tbody>
                   {low.data.items.map((product) => (
                     <tr key={product.id}>
-                      <td><span className="item-name">{product.name}</span>{product.barcode && <small className="line-meta">{product.barcode}</small>}</td>
-                      <td>{product.category_name || '—'}</td>
-                      <td className={`num ${product.stock <= 0 ? 'is-loss' : ''}`}>{formatQuantity(product.stock, product.unit)}</td>
-                      <td className="num">{product.reorder_level === null ? '—' : formatQuantity(product.reorder_level, product.unit)}</td>
+                      <td data-label="Product"><span className="item-name">{product.name}</span>{product.barcode && <small className="line-meta">{product.barcode}</small>}</td>
+                      <td data-label="Category">{product.category_name || '—'}</td>
+                      <td data-label="In stock" className={`num ${product.stock <= 0 ? 'is-loss' : ''}`}>{formatQuantity(product.stock, product.unit)}</td>
+                      <td data-label="Reorder at" className="num">{product.reorder_level === null ? '—' : formatQuantity(product.reorder_level, product.unit)}</td>
                       <td className="row-actions">
                         <button type="button" className="text-button" onClick={() => setAdjusting(product)}>Receive</button>
                         <button type="button" className="text-button" onClick={() => showProduct(product)}>History</button>
@@ -80,18 +80,18 @@ export default function Inventory() {
           </div>
           {movements.data?.length ? (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table stack-table">
                 <thead><tr><th scope="col">When</th><th scope="col">Product</th><th scope="col">Reason</th><th scope="col" className="num">Change</th><th scope="col" className="num">Stock after</th><th scope="col">By</th><th scope="col">Note</th></tr></thead>
                 <tbody>
                   {movements.data.map((move) => (
                     <tr key={move.id}>
-                      <td className="nowrap">{formatDateTime(move.created_at)}</td>
-                      <td><button type="button" className="link-button product-link" onClick={() => showProduct({ id: move.product_id, name: move.product_name })}>{move.product_name}</button></td>
-                      <td>{MOVEMENT_LABELS[move.reason] || move.reason}{move.bill_number ? ` · bill #${move.bill_number}` : ''}</td>
-                      <td className={`num ${move.change < 0 ? 'is-loss' : 'is-gain'}`}>{move.change > 0 ? '+' : '−'}{formatQuantity(Math.abs(move.change), move.unit)}</td>
-                      <td className="num">{formatQuantity(move.stock_after, move.unit)}</td>
-                      <td>{move.user_name}</td>
-                      <td>{move.note || '—'}</td>
+                      <td data-label="When" className="nowrap">{formatDateTime(move.created_at)}</td>
+                      <td data-label="Product"><button type="button" className="link-button product-link" onClick={() => showProduct({ id: move.product_id, name: move.product_name })}>{move.product_name}</button></td>
+                      <td data-label="Reason">{MOVEMENT_LABELS[move.reason] || move.reason}{move.bill_number ? ` · bill #${move.bill_number}` : ''}</td>
+                      <td data-label="Change" className={`num ${move.change < 0 ? 'is-loss' : 'is-gain'}`}>{move.change > 0 ? '+' : '−'}{formatQuantity(Math.abs(move.change), move.unit)}</td>
+                      <td data-label="Stock after" className="num">{formatQuantity(move.stock_after, move.unit)}</td>
+                      <td data-label="By">{move.user_name}</td>
+                      <td data-label="Note">{move.note || '—'}</td>
                     </tr>
                   ))}
                 </tbody>

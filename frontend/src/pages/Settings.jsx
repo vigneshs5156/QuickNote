@@ -170,15 +170,15 @@ function ActivityLog() {
       <div className="admin-card-heading"><div><h2>Activity log</h2><p>The latest 300 sensitive actions: cancellations, discounts, price, stock and staff changes.</p></div></div>
       {data?.length ? (
         <div className="table-scroll">
-          <table className="data-table">
+          <table className="data-table stack-table">
             <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Details</th></tr></thead>
             <tbody>
               {data.map((entry) => (
                 <tr key={entry.id}>
-                  <td className="nowrap">{formatDateTime(entry.created_at)}</td>
-                  <td>{entry.user_name}</td>
-                  <td>{actionLabel(entry.action)}</td>
-                  <td className="audit-detail">{describeDetail(entry.detail)}</td>
+                  <td data-label="When" className="nowrap">{formatDateTime(entry.created_at)}</td>
+                  <td data-label="Who">{entry.user_name}</td>
+                  <td data-label="What">{actionLabel(entry.action)}</td>
+                  <td data-label="Details" className="audit-detail">{describeDetail(entry.detail)}</td>
                 </tr>
               ))}
             </tbody>
